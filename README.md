@@ -1,0 +1,411 @@
+# Car Rental — Frontend
+
+> **React single-page application** for the Car Rental System (CRS).  
+> Serves four distinct user roles — Customer, Staff, Driver, and Admin — each with their own dedicated UI and workflow.
+
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+  - [Prerequisites](#prerequisites)
+  - [Installation](#installation)
+  - [Running the App](#running-the-app)
+- [User Roles & Pages](#user-roles--pages)
+  - [Public / Customer](#public--customer)
+  - [Staff Portal](#staff-portal)
+  - [Driver Portal](#driver-portal)
+  - [Admin Dashboard](#admin-dashboard)
+- [Authentication](#authentication)
+- [API Layer](#api-layer)
+- [Key Features](#key-features)
+  - [Real-Time Fleet Map](#real-time-fleet-map)
+  - [Booking and Payment Flow](#booking-and-payment-flow)
+  - [Virtual Car Simulator Controls](#virtual-car-simulator-controls)
+  - [Admin Dashboard Charts](#admin-dashboard-charts)
+- [Environment Configuration](#environment-configuration)
+
+---
+
+## Overview
+
+This is the single frontend application for the entire Car Rental System. It communicates **exclusively through the API Gateway** (`http://localhost:8888`) — it never calls individual microservices directly.
+
+The app has four distinct portals, each accessible based on the authenticated user's role:
+
+| Role | Portal | Path Prefix |
+|---|---|---|
+| Unauthenticated | Landing page, Login, Register | `/` |
+| `CUSTOMER` | Booking, Profile | `/user` |
+| `STAFF` | Vehicle management, Bookings, Handover | `/staff` |
+| `DRIVER` | Active trip, History, Profile | `/driver` |
+| `ADMIN` | Dashboard, Fleet, Users, Tracking | `/admin` |
+
+---
+
+## Tech Stack
+
+| Layer | Technology | Version |
+|---|---|---|
+| Framework | React | 19.2.0 |
+| Build Tool | Vite | 7.2.4 |
+| Routing | React Router DOM | 7.13.0 |
+| HTTP Client | Axios | 1.13.4 |
+| Styling | Tailwind CSS | 4.1.18 |
+| Map | Leaflet + React-Leaflet | 1.9.4 / 5.0.0 |
+| Charts | Recharts | 3.7.0 |
+| Icons | Lucide React | 0.563.0 |
+| Alerts / Dialogs | SweetAlert2 | 11.26.17 |
+| JWT Decode | jwt-decode | 4.0.0 |
+
+---
+
+## Project Structure
+
+```
+car-rental/
+├── public/
+├── src/
+│   ├── api/                          # API client modules (one file per service domain)
+│   │   ├── axiosClient.js            # Axios instance + auth interceptors
+│   │   ├── authApi.js                # Login, register, profile, password
+│   │   ├── adminUserApi.js           # Admin CRUD on users
+│   │   ├── bookingApi.js             # Bookings, drivers, payments
+│   │   ├── vehicleApi.js             # Vehicle CRUD + state (GPS/battery)
+│   │   ├── dashboardApi.js           # Admin dashboard stats, charts
+│   │   ├── simulatorApi.js           # Virtual car simulator controls
+│   │   └── roleApi.js                # Role lookup
+│   │
+│   ├── component/                    # Reusable and role-specific components
+│   │   ├── Header.jsx
+│   │   ├── Sidebar.jsx               # Role-aware sidebar navigation
+│   │   ├── LoginModal.jsx
+│   │   ├── RegisterModal.jsx
+│   │   ├── Footer.jsx
+│   │   ├── Hero.jsx
+│   │   ├── VehicleSection.jsx
+│   │   ├── staff/
+│   │   │   ├── Booking.jsx           # Staff booking management table
+│   │   │   ├── DriverList.jsx
+│   │   │   ├── VehicleList.jsx
+│   │   │   ├── HandoverCar.jsx       # Record vehicle handover to customer
+│   │   │   ├── ReceiveCar.jsx        # Record vehicle return
+│   │   │   └── ReturnCarAI.jsx       # AI-assisted damage assessment
+│   │   └── user/
+│   │       ├── UserBooking.jsx       # Booking form + payment + history
+│   │       ├── ChangePasswordContent.jsx
+│   │       └── DeleteAccountContent.jsx
+│   │
+│   ├── pages/
+│   │   ├── Home.jsx                  # Public landing page
+│   │   ├── User.jsx                  # Customer profile
+│   │   ├── Staff.jsx                 # Staff overview
+│   │   ├── admin/
+│   │   │   ├── AdminDashboard.jsx    # KPI cards + charts + recent activity
+│   │   │   ├── AdminFleet.jsx        # Vehicle inventory
+│   │   │   ├── AdminBookings.jsx     # Booking list + payment modal
+│   │   │   ├── AdminUsers.jsx        # User management
+│   │   │   ├── AdminDrivers.jsx      # Driver management
+│   │   │   ├── AdminTracking.jsx     # Live GPS map + simulator
+│   │   │   ├── AdminIncidents.jsx
+│   │   │   └── AdminSettings.jsx
+│   │   └── driver/
+│   │       ├── DriverTrip.jsx
+│   │       ├── DriverDashboard.jsx
+│   │       ├── DriverHistory.jsx
+│   │       ├── DriverProfile.jsx
+│   │       └── DriverReport.jsx
+│   │
+│   ├── context/
+│   │   └── NotificationContext.jsx   # Global toast notifications
+│   ├── layouts/
+│   │   └── MainLayout.jsx            # Page shell: sidebar + header + content
+│   ├── App.jsx                       # All route definitions
+│   └── main.jsx
+│
+├── package.json
+└── vite.config.js
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **Node.js 18+** (LTS recommended)
+- **npm 9+** or yarn
+- All backend services running:
+
+| Service | Port |
+|---|---|
+| API Gateway | **8888** |
+| IAM Service | 8080 |
+| Car Management | 8081 |
+| Booking Service | 8082 |
+
+### Installation
+
+```bash
+cd car-rental
+npm install
+```
+
+### Running the App
+
+```bash
+# Start development server with hot reload
+npm run dev
+```
+
+Open **http://localhost:5173** in your browser.
+
+```bash
+# Build for production
+npm run build
+
+# Preview the production build
+npm run preview
+```
+
+---
+
+## User Roles & Pages
+
+### Public / Customer
+
+| Path | Description |
+|---|---|
+| `/` | Landing page — hero, vehicle showcase, rental process guide |
+| `/user` | Customer profile (name, email, phone, gender, date of birth) |
+| `/user/change-password` | Change own password |
+| `/user/delete-account` | Request account deletion |
+| `/user/booking` | Create bookings, pay invoices, view booking history |
+
+#### Customer Booking Walkthrough
+
+1. Go to **Đặt xe** (`/user/booking`)
+2. Select an available vehicle from the card grid
+3. Choose service type: **Tự lái** (self-drive) or **Có tài xế** (with driver)
+4. Set pickup and return date/time, enter the rental unit price
+5. Click **Đặt xe ngay** — booking is created (`PENDING` status)
+6. A payment page appears immediately — select a payment method and confirm payment
+7. Booking history tab shows **✅ Đã thanh toán** once paid
+8. If "Thanh toán sau" is clicked, the history tab shows **⚠️ Chưa thanh toán** with a **Thanh toán** button
+
+---
+
+### Staff Portal
+
+| Path | Description |
+|---|---|
+| `/staff` | Staff overview dashboard |
+| `/staff/booking` | View and manage all bookings — confirm, assign drivers |
+| `/staff/driver-list` | List of registered drivers |
+| `/staff/vehicle-list` | Fleet vehicle listing with status |
+| `/staff/handover/:bookingId` | Record vehicle handover to customer (creates HandoverProtocol) |
+| `/staff/receive-car` | List of bookings with vehicles due for return |
+| `/staff/receive-car/:bookingId` | Record vehicle return — condition, odometer, photos |
+
+---
+
+### Driver Portal
+
+| Path | Description |
+|---|---|
+| `/driver` | Active trip management — confirm pickup, complete trip |
+| `/driver/dashboard` | Personal performance overview |
+| `/driver/history` | Past trip records |
+| `/driver/profile` | License information and current location |
+| `/driver/report` | Submit trip report or incident |
+
+---
+
+### Admin Dashboard
+
+| Path | Description |
+|---|---|
+| `/admin` | KPI cards, revenue/booking charts, recent activity feed |
+| `/admin/fleet` | Full vehicle CRUD — add, edit, delete, change status |
+| `/admin/bookings` | All bookings — view details, confirm, process payments |
+| `/admin/users` | User management — create, activate/deactivate, reset passwords |
+| `/admin/drivers` | Driver profile management — status changes |
+| `/admin/tracking` | **Live GPS map** — real-time vehicle positions + simulator controls |
+| `/admin/incidents` | Incident and damage reports |
+| `/admin/settings` | System settings |
+
+---
+
+## Authentication
+
+Authentication is JWT-based. Tokens are stored in `localStorage` and automatically attached to every request.
+
+### Login Flow
+
+```
+1. User submits credentials in LoginModal
+2. POST /api/v1/auth/login
+   Response: { accessToken, refreshToken, email, role }
+
+3. Saved to localStorage:
+   - "token"        → accessToken (sent as Authorization: Bearer on every request)
+   - "refreshToken" → refreshToken
+   - "role"         → "CUSTOMER" | "STAFF" | "DRIVER" | "ADMIN"
+   - "userId"       → UUID string
+   - "email"        → user's email
+
+4. User is redirected based on role:
+   CUSTOMER → /user
+   STAFF    → /staff
+   DRIVER   → /driver
+   ADMIN    → /admin
+
+5. On logout: localStorage is cleared, user returns to "/"
+```
+
+---
+
+## API Layer
+
+All API calls go through `src/api/axiosClient.js`:
+
+```javascript
+const axiosClient = axios.create({
+  baseURL: 'http://localhost:8888/api/v1',
+  headers: { 'Content-Type': 'application/json' }
+});
+
+// Automatically attach JWT to every request
+axiosClient.interceptors.request.use(config => {
+  const token = localStorage.getItem('token');
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+```
+
+### API Module Reference
+
+| File | Key Exported Functions |
+|---|---|
+| `authApi.js` | `loginApi`, `registerApi`, `logoutApi`, `getMyProfileApi`, `changePasswordApi`, `forgotPasswordApi`, `verifyResetCodeApi`, `resetPasswordApi` |
+| `adminUserApi.js` | `getAllUsersApi`, `searchUsersApi`, `getUserByIdApi`, `createUserApi`, `updateUserApi`, `deleteUserApi`, `activateUserApi`, `deactivateUserApi`, `resetUserPasswordApi`, `getUserStatsApi` |
+| `bookingApi.js` | `createBookingApi`, `getBookingsByUserApi`, `getAllBookingsApi`, `confirmBookingApi`, `cancelBookingApi`, `assignDriverApi`, `staffHandoverStartApi`, `staffHandoverReturnApi`, `processPaymentApi`, `getAllDriversApi`, `getAvailableDriversApi` |
+| `vehicleApi.js` | `getAllVehiclesApi`, `getVehicleByIdApi`, `createVehicleApi`, `updateVehicleApi`, `deleteVehicleApi`, `getVehicleStateApi`, `updateVehicleStateApi`, `updateVehicleLocationApi`, `updateVehicleBatteryApi` |
+| `dashboardApi.js` | `getDashboardOverviewApi(period)`, `getDashboardChartApi(period)`, `getDashboardRecentApi`, `getFleetStatsApi`, `getUserStatsApi` |
+| `simulatorApi.js` | `getSimulatorConfigApi`, `enableSimulatorApi`, `disableSimulatorApi`, `setSimulatorVehiclesApi`, `addSimulatorVehicleApi`, `removeSimulatorVehicleApi` |
+| `roleApi.js` | `getAllRolesApi`, `getActiveRolesApi`, `getRoleByIdApi`, `getRoleByNameApi` |
+
+---
+
+## Key Features
+
+### Real-Time Fleet Map
+
+The **Admin Tracking** page (`/admin/tracking`) renders an interactive Leaflet map showing:
+
+- Live vehicle positions (updated by the virtual simulator or IoT devices)
+- Color-coded markers by vehicle status:
+  - Green — `AVAILABLE`
+  - Blue — `IN_USE`
+  - Orange — `CHARGING`
+  - Red — `MAINTENANCE` / `DAMAGED`
+- Battery level indicator per vehicle
+- Fleet hub markers with depot info
+
+The page polls `GET /api/v1/vehicles` at a regular interval; each vehicle's `VehicleState` supplies the latitude/longitude displayed on the map.
+
+---
+
+### Booking and Payment Flow
+
+The `UserBooking.jsx` component handles the complete customer rental flow:
+
+```
+Step 1: Booking Form
+  → Customer selects vehicle, service type, date range, price
+  → POST /api/v1/bookings
+  → Response: booking object with invoices[0] (status: UNPAID, type: RENTAL)
+
+Step 2: Inline Payment Form (renders immediately after booking creation)
+  → Displays: booking code, amount due
+  → Payment method options:
+      💵 Tiền mặt       (CASH)
+      📱 Ví điện tử     (E_WALLET)
+      🏦 Chuyển khoản   (BANK_TRANSFER)
+      💳 Thẻ tín dụng   (CREDIT_CARD)
+  → POST /api/v1/payments/process  { invoiceId, paymentMethodType, amount }
+  → On success: redirects to booking history
+
+Step 3: Booking History
+  → ✅ Đã thanh toán  — invoice is paid
+  → ⚠️ Chưa thanh toán + [Thanh toán] button — invoice is still unpaid
+  → [Huỷ booking] available for PENDING / CONFIRMED bookings
+```
+
+---
+
+### Virtual Car Simulator Controls
+
+The `SimulatorConfigModal` component (accessible from `/admin/tracking`) allows admins to:
+
+- Toggle the simulator on/off
+- View the current list of simulated vehicle IDs
+- Add or remove individual vehicles from the simulation
+
+This is useful for demonstrating real-time GPS tracking on the map without physical IoT hardware.
+
+---
+
+### Admin Dashboard Charts
+
+The `AdminDashboard` page fetches data from three services and renders:
+
+**KPI Cards:**
+
+| Card | API | Description |
+|---|---|---|
+| Tổng doanh thu | `GET /dashboard/overview?period=...` | Revenue for the selected period |
+| Tổng chuyến xe | `GET /dashboard/overview?period=...` | Trip count for the selected period |
+| Khách hàng mới | `GET /admin/users/stats?days=...` | New customer registrations |
+| Cảnh báo IoT | `GET /vehicles/stats` | Vehicles with battery level below 20% |
+
+Each KPI card shows a percentage change vs. the previous period (e.g., last 7 days vs. 7–14 days ago).
+
+**Time Period Filter:**
+
+| Label | `period` value | Comparison Logic |
+|---|---|---|
+| 7 ngày qua | `7d` | Current 7 days vs. previous 7 days |
+| 30 ngày qua | `30d` | Current 30 days vs. previous 30 days |
+| Tất cả thời gian | `all` | All data, no percentage comparison |
+
+**Charts** (built with Recharts):
+- **Revenue & Bookings** — Combined bar (revenue) + line (bookings) chart
+- **Fleet Status** — Donut chart showing vehicle count by status
+
+---
+
+## Environment Configuration
+
+The API base URL is set in `src/api/axiosClient.js`:
+
+```javascript
+baseURL: 'http://localhost:8888/api/v1'
+```
+
+To use environment variables, add a `.env.local` file:
+
+```env
+VITE_API_BASE_URL=http://localhost:8888/api/v1
+```
+
+Then update `axiosClient.js`:
+
+```javascript
+baseURL: import.meta.env.VITE_API_BASE_URL
+```
+
+> **Production**: Replace `localhost:8888` with your deployed API Gateway URL, and update the CORS `allowedOrigins` in `api-gateway/src/main/resources/application.yml` to include your production frontend domain.
