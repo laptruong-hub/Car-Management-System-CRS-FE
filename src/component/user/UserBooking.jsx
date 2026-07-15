@@ -12,6 +12,7 @@ import {
   processPaymentApi,
 } from "../../api/bookingApi";
 import { useNotification } from "../../context/NotificationContext";
+import AddressAutocomplete from "./AddressAutocomplete";
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 const fmtMoney = (n) =>
@@ -456,6 +457,9 @@ function CreateBookingForm({ onCreated }) {
   const [form, setForm] = useState({
     deliveryMode: "SELF_PICKUP",
     deliveryAddress: "",
+    dropoffAddress: "",
+    pickupLocation: null,
+    dropoffLocation: null,
     isWithDriver: false,
     startTime: "",
     endTime: "",
@@ -482,20 +486,26 @@ function CreateBookingForm({ onCreated }) {
       notifyError("Vui lòng chọn một xe.");
       return;
     }
-    if (!form.startTime || !form.endTime) {
-      notifyError("Vui lòng chọn thời gian bắt đầu và kết thúc.");
-      return;
-    }
-    if (new Date(form.startTime) >= new Date(form.endTime)) {
-      notifyError("Thời gian kết thúc phải sau thời gian bắt đầu.");
-      return;
+    if (!form.isWithDriver) {
+      if (!form.startTime || !form.endTime) {
+        notifyError("Vui lòng chọn thời gian bắt đầu và kết thúc.");
+        return;
+      }
+      if (new Date(form.startTime) >= new Date(form.endTime)) {
+        notifyError("Thời gian kết thúc phải sau thời gian bắt đầu.");
+        return;
+      }
     }
     if (!form.unitPrice || isNaN(Number(form.unitPrice)) || Number(form.unitPrice) <= 0) {
       notifyError("Vui lòng nhập giá thuê hợp lệ.");
       return;
     }
-    if (form.isWithDriver && form.deliveryMode === "DELIVERY" && !form.deliveryAddress.trim()) {
-      notifyError("Vui lòng nhập địa chỉ tài xế đến đón.");
+    if (form.isWithDriver && !form.deliveryAddress.trim()) {
+      notifyError("Vui lòng chọn địa chỉ tài xế đến đón từ gợi ý.");
+      return;
+    }
+    if (form.isWithDriver && !form.dropoffAddress.trim()) {
+      notifyError("Vui lòng chọn địa chỉ điểm đến từ gợi ý.");
       return;
     }
 
@@ -503,14 +513,20 @@ function CreateBookingForm({ onCreated }) {
     try {
       const payload = {
         userId,
-        deliveryMode: form.deliveryMode,
-        deliveryAddress: (form.isWithDriver && form.deliveryMode === "DELIVERY") ? form.deliveryAddress.trim() : null,
+        deliveryMode: form.isWithDriver ? "DELIVERY" : form.deliveryMode,
+        deliveryAddress: form.isWithDriver ? form.deliveryAddress.trim() : null,
+        pickupAddress: form.isWithDriver ? form.deliveryAddress : null,
+        pickupLatitude: form.pickupLocation?.lat,
+        pickupLongitude: form.pickupLocation?.lng,
+        dropoffAddress: form.dropoffAddress,
+        dropoffLatitude: form.dropoffLocation?.lat,
+        dropoffLongitude: form.dropoffLocation?.lng,
         rentalUnits: [
           {
             vehicleId: selectedVehicle.id,
             isWithDriver: form.isWithDriver,
-            startTime: form.startTime,
-            endTime: form.endTime,
+            startTime: form.isWithDriver ? null : form.startTime,
+            endTime: form.isWithDriver ? null : form.endTime,
             unitPrice: Number(form.unitPrice),
           },
         ],
@@ -520,7 +536,7 @@ function CreateBookingForm({ onCreated }) {
 
       // Reset form
       setSelectedVehicle(null);
-      setForm({ deliveryMode: "SELF_PICKUP", deliveryAddress: "", isWithDriver: false, startTime: "", endTime: "", unitPrice: "" });
+      setForm({ deliveryMode: "SELF_PICKUP", deliveryAddress: "", dropoffAddress: "", pickupLocation: null, dropoffLocation: null, isWithDriver: false, startTime: "", endTime: "", unitPrice: "" });
 
       // Kiểm tra có invoice chưa thanh toán không → hiện modal thanh toán ngay
       const unpaidInvoice = newBooking?.invoices?.find((inv) => inv.status === "UNPAID");
@@ -588,34 +604,6 @@ function CreateBookingForm({ onCreated }) {
         </div>
       </div>
 
-      {/* Thời gian */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1.5">
-            <Calendar size={14} /> Thời gian bắt đầu *
-          </label>
-          <input
-            type="datetime-local"
-            value={form.startTime}
-            onChange={(e) => set("startTime", e.target.value)}
-            required
-            className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1.5">
-            <Clock size={14} /> Thời gian kết thúc *
-          </label>
-          <input
-            type="datetime-local"
-            value={form.endTime}
-            onChange={(e) => set("endTime", e.target.value)}
-            required
-            className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
-          />
-        </div>
-      </div>
-
       {/* Loại dịch vụ */}
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-3">Loại dịch vụ *</label>
@@ -632,7 +620,7 @@ function CreateBookingForm({ onCreated }) {
           </button>
           <button
             type="button"
-            onClick={() => setForm((prev) => ({ ...prev, isWithDriver: true, deliveryMode: "SELF_PICKUP" }))}
+            onClick={() => setForm((prev) => ({ ...prev, isWithDriver: true }))}
             className={`p-4 rounded-xl border-2 text-center transition ${form.isWithDriver ? "border-green-500 bg-green-50 text-green-700" : "border-gray-200 hover:border-green-300"
               }`}
           >
@@ -643,34 +631,38 @@ function CreateBookingForm({ onCreated }) {
         </div>
       </div>
 
-      {/* Phương thức nhận xe — chỉ hiện khi có tài xế */}
-      {form.isWithDriver ? (
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-3">Phương thức nhận xe *</label>
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => set("deliveryMode", "SELF_PICKUP")}
-              className={`p-4 rounded-xl border-2 text-center transition ${form.deliveryMode === "SELF_PICKUP" ? "border-green-500 bg-green-50 text-green-700" : "border-gray-200 hover:border-green-300"
-                }`}
-            >
-              <p className="text-2xl mb-1">🏢</p>
-              <p className="font-medium text-sm">Tại bãi</p>
-              <p className="text-xs text-gray-500 mt-0.5">Tài xế đón tại bãi xe</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => set("deliveryMode", "DELIVERY")}
-              className={`p-4 rounded-xl border-2 text-center transition ${form.deliveryMode === "DELIVERY" ? "border-green-500 bg-green-50 text-green-700" : "border-gray-200 hover:border-green-300"
-                }`}
-            >
-              <p className="text-2xl mb-1">🚚</p>
-              <p className="font-medium text-sm">Giao tận nơi</p>
-              <p className="text-xs text-gray-500 mt-0.5">Tài xế đến đón tại địa chỉ bạn</p>
-            </button>
+      {/* Thời gian */}
+      {!form.isWithDriver && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1.5">
+              <Calendar size={14} /> Thời gian bắt đầu *
+            </label>
+            <input
+              type="datetime-local"
+              value={form.startTime}
+              onChange={(e) => set("startTime", e.target.value)}
+              required
+              className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1.5">
+              <Clock size={14} /> Thời gian kết thúc *
+            </label>
+            <input
+              type="datetime-local"
+              value={form.endTime}
+              onChange={(e) => set("endTime", e.target.value)}
+              required
+              className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+            />
           </div>
         </div>
-      ) : (
+      )}
+
+      {/* Phương thức nhận xe — chỉ hiện khi Tự lái */}
+      {!form.isWithDriver && (
         <div className="flex items-center gap-3 bg-orange-50 border border-orange-200 rounded-xl px-4 py-3">
           <span className="text-2xl">🏢</span>
           <div>
@@ -680,18 +672,22 @@ function CreateBookingForm({ onCreated }) {
         </div>
       )}
 
-      {/* Địa chỉ giao xe — chỉ khi có tài xế + chọn DELIVERY */}
-      {form.isWithDriver && form.deliveryMode === "DELIVERY" && (
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1.5">
-            <MapPin size={14} /> Địa chỉ tài xế đến đón *
-          </label>
-          <input
-            type="text"
-            value={form.deliveryAddress}
-            onChange={(e) => set("deliveryAddress", e.target.value)}
+      {/* Địa chỉ giao xe & Điểm đến — chỉ khi có tài xế */}
+      {form.isWithDriver && (
+        <div className="space-y-4">
+          <AddressAutocomplete
+            label="Địa chỉ tài xế đến đón"
             placeholder="Nhập địa chỉ tài xế đến đón bạn..."
-            className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+            value={form.deliveryAddress}
+            onChange={(val) => set("deliveryAddress", val)}
+            onLocationSelect={(loc) => set("pickupLocation", loc)}
+          />
+          <AddressAutocomplete
+            label="Địa chỉ điểm đến chuyến đi"
+            placeholder="Nhập địa chỉ điểm kết thúc chuyến đi..."
+            value={form.dropoffAddress}
+            onChange={(val) => set("dropoffAddress", val)}
+            onLocationSelect={(loc) => set("dropoffLocation", loc)}
           />
         </div>
       )}

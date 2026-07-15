@@ -1,105 +1,60 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
-import L from 'leaflet';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import ReactMapGL, { Marker, Popup, Source, Layer } from '@goongmaps/goong-map-react';
 import { Battery, Zap, MapPin, RefreshCw, Navigation, Car } from 'lucide-react';
 import { getAllVehiclesApi } from '../../api/vehicleApi';
-import 'leaflet/dist/leaflet.css';
+import { getBookingByCodeApi } from '../../api/bookingApi';
 
-// Fix default marker icon issue in React-Leaflet
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-    iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
-    iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
-    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
-});
-
-// Custom marker icons based on vehicle status
-const createVehicleIcon = (status, batteryLevel) => {
-    const colors = {
-        AVAILABLE: '#22c55e',     // green
-        IN_USE: '#3b82f6',        // blue
-        MAINTENANCE: '#ef4444',   // red
-        CHARGING: '#eab308',      // yellow
-    };
-
-    const color = colors[status] || '#6b7280';
-    const batteryColor = batteryLevel < 20 ? '#ef4444' : (batteryLevel < 50 ? '#eab308' : '#22c55e');
-
-    return L.divIcon({
-        className: 'custom-vehicle-marker',
-        html: `
-      <div style="
-        position: relative;
-        width: 40px;
-        height: 50px;
-      ">
-        <div style="
-          width: 40px;
-          height: 40px;
-          background: ${color};
-          border-radius: 50% 50% 50% 0;
-          transform: rotate(-45deg);
-          border: 3px solid white;
-          box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        ">
-          <span style="
-            transform: rotate(45deg);
-            color: white;
-            font-size: 16px;
-          ">🚗</span>
-        </div>
-        <div style="
-          position: absolute;
-          top: -8px;
-          right: -8px;
-          background: ${batteryColor};
-          border: 2px solid white;
-          border-radius: 8px;
-          padding: 2px 4px;
-          font-size: 10px;
-          font-weight: bold;
-          color: white;
-          box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-        ">${batteryLevel || 0}%</div>
-      </div>
-    `,
-        iconSize: [40, 50],
-        iconAnchor: [20, 50],
-        popupAnchor: [0, -50],
-    });
+const decodePolyline = (encoded) => {
+    let points = [];
+    let index = 0, len = encoded.length;
+    let lat = 0, lng = 0;
+    while (index < len) {
+        let b, shift = 0, result = 0;
+        do {
+            b = encoded.charCodeAt(index++) - 63;
+            result |= (b & 0x1f) << shift;
+            shift += 5;
+        } while (b >= 0x20);
+        let dlat = ((result & 1) ? ~(result >> 1) : (result >> 1));
+        lat += dlat;
+        shift = 0;
+        result = 0;
+        do {
+            b = encoded.charCodeAt(index++) - 63;
+            result |= (b & 0x1f) << shift;
+            shift += 5;
+        } while (b >= 0x20);
+        let dlng = ((result & 1) ? ~(result >> 1) : (result >> 1));
+        lng += dlng;
+        points.push([lng / 1e5, lat / 1e5]);
+    }
+    return points;
 };
 
-// Component to fit map bounds to all vehicles
-const FitBounds = ({ vehicles }) => {
-    const map = useMap();
+const calculateBearing = (lat1, lng1, lat2, lng2) => {
+    const toRad = (degree) => (degree * Math.PI) / 180;
+    const toDeg = (rad) => (rad * 180) / Math.PI;
 
-    useEffect(() => {
-        if (vehicles.length > 0) {
-            const bounds = vehicles
-                .filter(v => v.currentState?.latitude && v.currentState?.longitude)
-                .map(v => [v.currentState.latitude, v.currentState.longitude]);
-
-            if (bounds.length > 0) {
-                map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14 });
-            }
-        }
-    }, [vehicles, map]);
-
-    return null;
+    const dLon = toRad(lng2 - lng1);
+    const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+    const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+              Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+    const brng = toDeg(Math.atan2(y, x));
+    return (brng + 360) % 360;
 };
 
-// Reverse geocoding using Nominatim (OpenStreetMap)
+// Reverse geocoding using Goong API
 const reverseGeocode = async (lat, lng) => {
     try {
+        const apiKey = import.meta.env.VITE_GOONG_API_KEY;
+        if (!apiKey) return 'Thiếu API Key Goong';
+
         const response = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
+            `https://rsapi.goong.io/Geocode?latlng=${lat},${lng}&api_key=${apiKey}`,
             { headers: { 'Accept-Language': 'vi' } }
         );
         const data = await response.json();
-        return data.display_name || 'Không xác định';
+        return data.results?.[0]?.formatted_address || 'Không xác định';
     } catch (error) {
         console.error('Geocoding error:', error);
         return 'Không thể xác định địa chỉ';
@@ -112,28 +67,59 @@ const AdminFleetMap = () => {
     const [selectedVehicle, setSelectedVehicle] = useState(null);
     const [addresses, setAddresses] = useState({});
     const [filter, setFilter] = useState('ALL');
-    const [autoRefresh, setAutoRefresh] = useState(false);
+    const [routeGeojson, setRouteGeojson] = useState(null);
 
-    // Ho Chi Minh City center as default
-    const defaultCenter = [10.8231, 106.6297];
-    const defaultZoom = 12;
+    const prevPositionsRef = useRef({});
+
+    const [viewport, setViewport] = useState({
+        latitude: 10.84996,
+        longitude: 106.771553,
+        zoom: 12,
+        bearing: 0,
+        pitch: 0
+    });
 
     // Fetch vehicles
     const fetchVehicles = useCallback(async () => {
         setLoading(true);
         try {
             const response = await getAllVehiclesApi({ page: 0, size: 100 });
-            const vehicleData = response.data.data.content || [];
+            let vehicleData = response.data.data.content || [];
+            
+            // Lọc chỉ lấy những xe đang chạy đơn (có currentBookingId)
+            vehicleData = vehicleData.filter(v => v.currentBookingId && v.currentBookingId.trim() !== '');
+            
+            const newPositions = { ...prevPositionsRef.current };
+            vehicleData.forEach(v => {
+                if (v.currentState?.latitude && v.currentState?.longitude) {
+                   const old = newPositions[v.id];
+                   let bearing = old ? old.bearing : 0;
+                   if (old && (old.lat !== v.currentState.latitude || old.lng !== v.currentState.longitude)) {
+                      bearing = calculateBearing(old.lat, old.lng, v.currentState.latitude, v.currentState.longitude);
+                   }
+                   newPositions[v.id] = { lat: v.currentState.latitude, lng: v.currentState.longitude, bearing };
+                }
+            });
+            prevPositionsRef.current = newPositions;
             setVehicles(vehicleData);
+            
+            // Tự động cập nhật thông tin trong popup của xe đang được chọn
+            setSelectedVehicle(prev => {
+                if (!prev) return null;
+                const updated = vehicleData.find(v => v.id === prev.id);
+                return updated || prev;
+            });
 
             // Fetch addresses for vehicles with GPS data
             vehicleData.forEach(async (vehicle) => {
                 if (vehicle.currentState?.latitude && vehicle.currentState?.longitude) {
-                    const address = await reverseGeocode(
-                        vehicle.currentState.latitude,
-                        vehicle.currentState.longitude
-                    );
-                    setAddresses(prev => ({ ...prev, [vehicle.id]: address }));
+                    if (!addresses[vehicle.id]) {
+                        const address = await reverseGeocode(
+                            vehicle.currentState.latitude,
+                            vehicle.currentState.longitude
+                        );
+                        setAddresses(prev => ({ ...prev, [vehicle.id]: address }));
+                    }
                 }
             });
         } catch (error) {
@@ -141,21 +127,59 @@ const AdminFleetMap = () => {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [addresses]);
 
     // Initial fetch
     useEffect(() => {
         fetchVehicles();
     }, [fetchVehicles]);
 
-    // Auto-refresh every 10 seconds
+    // Auto-refresh always enabled every 5 seconds
     useEffect(() => {
-        let interval;
-        if (autoRefresh) {
-            interval = setInterval(fetchVehicles, 10000);
-        }
+        const interval = setInterval(fetchVehicles, 5000);
         return () => clearInterval(interval);
-    }, [autoRefresh, fetchVehicles]);
+    }, [fetchVehicles]);
+
+    // Fetch route when vehicle is selected
+    useEffect(() => {
+        if (!selectedVehicle || !selectedVehicle.currentBookingId) {
+            setRouteGeojson(null);
+            return;
+        }
+        const fetchRoute = async () => {
+            try {
+                const bookingRes = await getBookingByCodeApi(selectedVehicle.currentBookingId);
+                const booking = bookingRes.data.data;
+                if (!booking.dropoffLatitude || !booking.dropoffLongitude) return;
+
+                const startLat = booking.pickupLatitude || selectedVehicle.currentState?.latitude;
+                const startLng = booking.pickupLongitude || selectedVehicle.currentState?.longitude;
+                if (!startLat || !startLng) return;
+
+                const apiKey = import.meta.env.VITE_GOONG_API_KEY;
+                const url = `https://rsapi.goong.io/Direction?origin=${startLat},${startLng}&destination=${booking.dropoffLatitude},${booking.dropoffLongitude}&vehicle=car&api_key=${apiKey}`;
+
+                const response = await fetch(url);
+                const data = await response.json();
+                if (data.routes && data.routes.length > 0) {
+                    const encoded = data.routes[0].overview_polyline.points;
+                    const coordinates = decodePolyline(encoded);
+
+                    setRouteGeojson({
+                        type: 'Feature',
+                        properties: {},
+                        geometry: {
+                            type: 'LineString',
+                            coordinates: coordinates
+                        }
+                    });
+                }
+            } catch (e) {
+                console.error("Error fetching route", e);
+            }
+        };
+        fetchRoute();
+    }, [selectedVehicle]);
 
     // Filter vehicles
     const filteredVehicles = vehicles.filter(v => {
@@ -187,7 +211,7 @@ const AdminFleetMap = () => {
     return (
         <div className="h-full flex flex-col">
             {/* Header Controls */}
-            <div className="bg-white p-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-4">
+            <div className="bg-white p-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-4 z-10 relative">
                 <div className="flex items-center gap-4">
                     <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
                         <Navigation className="text-blue-600" size={24} />
@@ -203,7 +227,7 @@ const AdminFleetMap = () => {
                     <select
                         value={filter}
                         onChange={(e) => setFilter(e.target.value)}
-                        className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
+                        className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 bg-white"
                     >
                         <option value="ALL">Tất cả xe</option>
                         <option value="WITH_GPS">Chỉ xe có GPS</option>
@@ -212,18 +236,6 @@ const AdminFleetMap = () => {
                         <option value="CHARGING">🟡 Đang sạc</option>
                         <option value="MAINTENANCE">🔴 Bảo trì</option>
                     </select>
-
-                    {/* Auto-refresh toggle */}
-                    <button
-                        onClick={() => setAutoRefresh(!autoRefresh)}
-                        className={`px-4 py-2 rounded-lg flex items-center gap-2 text-sm font-medium transition ${autoRefresh
-                                ? 'bg-green-600 text-white'
-                                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                            }`}
-                    >
-                        <RefreshCw size={16} className={autoRefresh ? 'animate-spin' : ''} />
-                        {autoRefresh ? 'Đang tự động cập nhật' : 'Tự động cập nhật'}
-                    </button>
 
                     {/* Manual refresh */}
                     <button
@@ -238,101 +250,161 @@ const AdminFleetMap = () => {
             </div>
 
             {/* Map Container */}
-            <div className="flex-1 relative">
-                <MapContainer
-                    center={defaultCenter}
-                    zoom={defaultZoom}
-                    className="h-full w-full z-0"
-                    style={{ minHeight: '500px' }}
+            <div className="flex-1 relative bg-gray-100">
+                <ReactMapGL
+                    {...viewport}
+                    width="100%"
+                    height="100%"
+                    goongApiAccessToken={import.meta.env.VITE_GOONG_MAPTILES_KEY}
+                    onViewportChange={(nextViewport) => setViewport(nextViewport)}
                 >
-                    <TileLayer
-                        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                    />
-
-                    <FitBounds vehicles={filteredVehicles} />
+                    {routeGeojson && (
+                        <Source id="route-source" type="geojson" data={routeGeojson}>
+                            <Layer
+                                id="route-layer"
+                                type="line"
+                                layout={{
+                                    'line-join': 'round',
+                                    'line-cap': 'round'
+                                }}
+                                paint={{
+                                    'line-color': '#3b82f6',
+                                    'line-width': 5,
+                                    'line-opacity': 0.8
+                                }}
+                            />
+                        </Source>
+                    )}
 
                     {filteredVehicles.map((vehicle) => {
                         if (!vehicle.currentState?.latitude || !vehicle.currentState?.longitude) {
                             return null;
                         }
 
+                        const bearing = prevPositionsRef.current[vehicle.id]?.bearing || 0;
+                        const batteryLevel = vehicle.currentState.batteryLevel || 0;
+                        
+                        const statusColors = {
+                          AVAILABLE: '#22c55e',
+                          IN_USE: '#3b82f6',
+                          MAINTENANCE: '#ef4444',
+                          CHARGING: '#eab308',
+                        };
+                        const color = statusColors[vehicle.status] || '#6b7280';
+                        const batteryColor = batteryLevel < 20 ? '#ef4444' : (batteryLevel < 50 ? '#eab308' : '#22c55e');
+
                         return (
                             <Marker
                                 key={vehicle.id}
-                                position={[vehicle.currentState.latitude, vehicle.currentState.longitude]}
-                                icon={createVehicleIcon(vehicle.status, vehicle.currentState.batteryLevel)}
-                                eventHandlers={{
-                                    click: () => setSelectedVehicle(vehicle),
-                                }}
+                                latitude={vehicle.currentState.latitude}
+                                longitude={vehicle.currentState.longitude}
+                                offsetLeft={-20}
+                                offsetTop={-20}
                             >
-                                <Popup minWidth={280} maxWidth={350}>
-                                    <div className="p-2">
-                                        {/* Header */}
-                                        <div className="flex items-center gap-2 mb-3">
-                                            <Car className="text-blue-600" size={20} />
-                                            <div>
-                                                <h3 className="font-bold text-gray-800">
-                                                    {vehicle.model?.name || 'Unknown Model'}
-                                                </h3>
-                                                <p className="text-sm text-gray-500">{vehicle.plateNumber}</p>
-                                            </div>
-                                            <span className={`ml-auto px-2 py-1 text-xs font-bold text-white rounded ${getStatusColor(vehicle.status)}`}>
-                                                {getStatusLabel(vehicle.status)}
-                                            </span>
-                                        </div>
-
-                                        {/* Battery & Speed */}
-                                        <div className="flex items-center gap-4 mb-3">
-                                            <div className="flex items-center gap-1">
-                                                <Battery
-                                                    size={16}
-                                                    className={vehicle.currentState.batteryLevel < 20 ? 'text-red-500' : 'text-green-500'}
-                                                />
-                                                <span className="font-medium">{vehicle.currentState.batteryLevel}%</span>
-                                                {vehicle.currentState.isCharging && (
-                                                    <Zap size={14} className="text-yellow-500 animate-pulse" />
-                                                )}
-                                            </div>
-                                            <div className="text-sm text-gray-600">
-                                                🚀 {vehicle.currentState.speedKmh?.toFixed(1) || 0} km/h
-                                            </div>
-                                            <div className="text-sm text-gray-600">
-                                                📏 {vehicle.odometerKm?.toFixed(0) || 0} km
-                                            </div>
-                                        </div>
-
-                                        {/* GPS Coordinates */}
-                                        <div className="bg-gray-50 rounded-lg p-2 mb-2">
-                                            <div className="flex items-start gap-2">
-                                                <MapPin size={16} className="text-red-500 mt-0.5" />
-                                                <div className="text-xs">
-                                                    <div className="font-mono text-gray-700">
-                                                        {vehicle.currentState.latitude.toFixed(6)}, {vehicle.currentState.longitude.toFixed(6)}
-                                                    </div>
-                                                    <div className="text-gray-500 mt-1">
-                                                        {addresses[vehicle.id] || 'Đang tải địa chỉ...'}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {/* Last Update */}
-                                        <div className="text-xs text-gray-400 text-right">
-                                            Cập nhật: {vehicle.currentState.lastUpdatedAt
-                                                ? new Date(vehicle.currentState.lastUpdatedAt).toLocaleString('vi-VN')
-                                                : 'N/A'
-                                            }
-                                        </div>
-                                    </div>
-                                </Popup>
+                                <div 
+                                  className="cursor-pointer transition-transform duration-500 ease-linear"
+                                  onClick={() => setSelectedVehicle(vehicle)}
+                                  style={{ transform: `rotate(${bearing}deg)` }}
+                                >
+                                  <div style={{
+                                    width: '40px', height: '40px',
+                                    background: color,
+                                    borderRadius: '50% 50% 50% 0',
+                                    border: '3px solid white',
+                                    boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center'
+                                  }}>
+                                    <span style={{ transform: 'rotate(-45deg)', color: 'white', fontSize: '16px' }}>🚗</span>
+                                  </div>
+                                  <div style={{
+                                    position: 'absolute', top: '-8px', right: '-8px',
+                                    background: batteryColor,
+                                    border: '2px solid white', borderRadius: '8px',
+                                    padding: '2px 4px', fontSize: '10px', fontWeight: 'bold',
+                                    color: 'white', boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
+                                    transform: `rotate(-${bearing}deg)` // Giữ pin không bị xoay lộn ngược
+                                  }}>
+                                    {batteryLevel}%
+                                  </div>
+                                </div>
                             </Marker>
                         );
                     })}
-                </MapContainer>
+
+                    {selectedVehicle && (
+                        <Popup
+                            latitude={selectedVehicle.currentState.latitude}
+                            longitude={selectedVehicle.currentState.longitude}
+                            closeButton={true}
+                            closeOnClick={false}
+                            onClose={() => setSelectedVehicle(null)}
+                            anchor="top"
+                            offsetTop={20}
+                        >
+                            <div className="p-2 min-w-[280px]">
+                                {/* Header */}
+                                <div className="flex items-center gap-2 mb-3">
+                                    <Car className="text-blue-600" size={20} />
+                                    <div>
+                                        <h3 className="font-bold text-gray-800">
+                                            {selectedVehicle.model?.name || 'Unknown Model'}
+                                        </h3>
+                                        <p className="text-sm text-gray-500">{selectedVehicle.plateNumber}</p>
+                                    </div>
+                                    <span className={`ml-auto px-2 py-1 text-xs font-bold text-white rounded ${getStatusColor(selectedVehicle.status)}`}>
+                                        {getStatusLabel(selectedVehicle.status)}
+                                    </span>
+                                </div>
+
+                                {/* Battery & Speed */}
+                                <div className="flex items-center gap-4 mb-3">
+                                    <div className="flex items-center gap-1">
+                                        <Battery
+                                            size={16}
+                                            className={selectedVehicle.currentState.batteryLevel < 20 ? 'text-red-500' : 'text-green-500'}
+                                        />
+                                        <span className="font-medium">{selectedVehicle.currentState.batteryLevel}%</span>
+                                        {selectedVehicle.currentState.isCharging && (
+                                            <Zap size={14} className="text-yellow-500 animate-pulse" />
+                                        )}
+                                    </div>
+                                    <div className="text-sm text-gray-600">
+                                        🚀 {selectedVehicle.currentState.speedKmh?.toFixed(1) || 0} km/h
+                                    </div>
+                                    <div className="text-sm text-gray-600">
+                                        📏 {selectedVehicle.odometerKm?.toFixed(0) || 0} km
+                                    </div>
+                                </div>
+
+                                {/* GPS Coordinates */}
+                                <div className="bg-gray-50 rounded-lg p-2 mb-2">
+                                    <div className="flex items-start gap-2">
+                                        <MapPin size={16} className="text-red-500 mt-0.5" />
+                                        <div className="text-xs">
+                                            <div className="font-mono text-gray-700">
+                                                {selectedVehicle.currentState.latitude.toFixed(6)}, {selectedVehicle.currentState.longitude.toFixed(6)}
+                                            </div>
+                                            <div className="text-gray-500 mt-1">
+                                                {addresses[selectedVehicle.id] || 'Đang tải địa chỉ...'}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Last Update */}
+                                <div className="text-xs text-gray-400 text-right">
+                                    Cập nhật: {selectedVehicle.currentState.lastUpdatedAt
+                                        ? new Date(selectedVehicle.currentState.lastUpdatedAt).toLocaleString('vi-VN')
+                                        : 'N/A'
+                                    }
+                                </div>
+                            </div>
+                        </Popup>
+                    )}
+                </ReactMapGL>
 
                 {/* Legend */}
-                <div className="absolute bottom-4 left-4 bg-white rounded-lg shadow-lg p-3 z-[1000]">
+                <div className="absolute bottom-4 left-4 bg-white rounded-lg shadow-lg p-3 z-10">
                     <h4 className="font-bold text-sm text-gray-700 mb-2">Chú thích</h4>
                     <div className="space-y-1 text-xs">
                         <div className="flex items-center gap-2">
@@ -355,8 +427,8 @@ const AdminFleetMap = () => {
                 </div>
 
                 {/* Loading overlay */}
-                {loading && (
-                    <div className="absolute inset-0 bg-white/50 flex items-center justify-center z-[1000]">
+                {loading && !autoRefresh && (
+                    <div className="absolute inset-0 bg-white/50 flex items-center justify-center z-10">
                         <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-lg shadow-lg">
                             <RefreshCw className="animate-spin text-blue-600" size={20} />
                             <span>Đang tải dữ liệu...</span>
@@ -366,12 +438,20 @@ const AdminFleetMap = () => {
             </div>
 
             {/* Vehicle List Sidebar (Optional - shows when no vehicle selected) */}
-            <div className="bg-white border-t border-gray-200 p-3">
+            <div className="bg-white border-t border-gray-200 p-3 z-10 relative">
                 <div className="flex gap-2 overflow-x-auto pb-2">
                     {filteredVehicles.slice(0, 10).map((vehicle) => (
                         <div
                             key={vehicle.id}
-                            onClick={() => setSelectedVehicle(vehicle)}
+                            onClick={() => {
+                                setSelectedVehicle(vehicle);
+                                setViewport({
+                                    ...viewport,
+                                    latitude: vehicle.currentState.latitude,
+                                    longitude: vehicle.currentState.longitude,
+                                    zoom: 16
+                                });
+                            }}
                             className={`flex-shrink-0 p-2 rounded-lg border cursor-pointer transition hover:shadow-md ${selectedVehicle?.id === vehicle.id
                                     ? 'border-blue-500 bg-blue-50'
                                     : 'border-gray-200 bg-gray-50'
