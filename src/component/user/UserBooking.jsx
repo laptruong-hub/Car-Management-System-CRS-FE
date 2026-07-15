@@ -442,6 +442,19 @@ function PaymentInlineForm({ booking, invoice, onClose, onPaid }) {
   );
 }
 
+const calculateDistanceMeters = (lat1, lng1, lat2, lng2) => {
+  const R = 6371e3;
+  const phi1 = (lat1 * Math.PI) / 180;
+  const phi2 = (lat2 * Math.PI) / 180;
+  const deltaPhi = ((lat2 - lat1) * Math.PI) / 180;
+  const deltaLambda = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
+    Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+};
+
 // ─── Create Booking Form ───────────────────────────────────────────────────
 function CreateBookingForm({ onCreated }) {
   const { notifySuccess, notifyError } = useNotification();
@@ -472,6 +485,32 @@ function CreateBookingForm({ onCreated }) {
       .catch(() => setVehicles([]))
       .finally(() => setLoadingVehicles(false));
   }, []);
+
+  // Tính toán lại giá khi các thông tin thay đổi
+  useEffect(() => {
+    if (!form.isWithDriver) {
+      if (form.startTime && form.endTime) {
+        const start = new Date(form.startTime);
+        const end = new Date(form.endTime);
+        if (end > start) {
+          const ms = end.getTime() - start.getTime();
+          let days = Math.ceil(ms / (1000 * 60 * 60 * 24));
+          if (days < 1) days = 1;
+          setForm(prev => ({ ...prev, unitPrice: (days * 1000000).toString() }));
+        }
+      }
+    } else {
+      if (form.pickupLocation && form.dropoffLocation) {
+        const meters = calculateDistanceMeters(
+          form.pickupLocation.lat, form.pickupLocation.lng,
+          form.dropoffLocation.lat, form.dropoffLocation.lng
+        );
+        const km = meters / 1000;
+        const price = Math.round(km * 15000);
+        setForm(prev => ({ ...prev, unitPrice: price.toString() }));
+      }
+    }
+  }, [form.isWithDriver, form.startTime, form.endTime, form.pickupLocation, form.dropoffLocation]);
 
   const set = (k, v) => setForm((prev) => ({ ...prev, [k]: v }));
 
@@ -701,10 +740,9 @@ function CreateBookingForm({ onCreated }) {
           type="number"
           min={0}
           value={form.unitPrice}
-          onChange={(e) => set("unitPrice", e.target.value)}
-          placeholder="Ví dụ: 500000"
-          required
-          className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+          readOnly
+          placeholder="Hệ thống tự động tính giá"
+          className="w-full border border-gray-300 bg-gray-100 rounded-xl px-3 py-2.5 text-sm focus:outline-none cursor-not-allowed"
         />
       </div>
 
