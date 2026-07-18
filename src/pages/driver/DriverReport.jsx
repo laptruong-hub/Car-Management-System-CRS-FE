@@ -179,25 +179,25 @@ export default function DriverReport() {
 
       {/* === STATISTICS === */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-        <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-xl shadow-md p-6 border border-blue-200">
+        <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 relative overflow-hidden group">
           <p className="text-sm text-gray-600 mb-2">Tổng báo cáo</p>
           <p className="text-3xl font-bold text-blue-600">{stats.total}</p>
           <p className="text-xs text-gray-600 mt-2">Tất cả các báo cáo</p>
         </div>
 
-        <div className="bg-gradient-to-br from-yellow-50 to-yellow-100 rounded-xl shadow-md p-6 border border-yellow-200">
+        <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 relative overflow-hidden group">
           <p className="text-sm text-gray-600 mb-2">Đang xử lý</p>
           <p className="text-3xl font-bold text-yellow-600">{stats.pending}</p>
           <p className="text-xs text-gray-600 mt-2">Chờ giải quyết</p>
         </div>
 
-        <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-xl shadow-md p-6 border border-green-200">
+        <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 relative overflow-hidden group">
           <p className="text-sm text-gray-600 mb-2">Đã giải quyết</p>
           <p className="text-3xl font-bold text-green-600">{stats.resolved}</p>
           <p className="text-xs text-gray-600 mt-2">Xử lý xong</p>
         </div>
 
-        <div className="bg-gradient-to-br from-red-50 to-red-100 rounded-xl shadow-md p-6 border border-red-200">
+        <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 relative overflow-hidden group">
           <p className="text-sm text-gray-600 mb-2">Mức độ cao</p>
           <p className="text-3xl font-bold text-red-600">{stats.highSeverity}</p>
           <p className="text-xs text-gray-600 mt-2">Báo cáo cần chú ý</p>
@@ -219,7 +219,7 @@ export default function DriverReport() {
 
       {/* === REPORT FORM === */}
       {showReportForm && (
-        <div className="bg-white rounded-xl shadow-md border border-gray-200 p-8 mb-8">
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow p-8 mb-8">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-2xl font-bold text-gray-800">Tạo báo cáo mới</h2>
             <button
@@ -398,7 +398,7 @@ export default function DriverReport() {
       )}
 
       {/* === FILTERS === */}
-      <div className="bg-white rounded-xl shadow-md border border-gray-200 p-6 mb-8">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow p-6 mb-8">
         <div className="flex flex-col md:flex-row items-center gap-4">
           <label className="text-sm font-medium text-gray-700">Lọc theo trạng thái:</label>
           <div className="flex flex-wrap gap-3">
@@ -425,7 +425,7 @@ export default function DriverReport() {
           filteredReports.map((report) => (
             <div
               key={report.id}
-              className="bg-white rounded-xl shadow-md border border-gray-200 p-6 hover:shadow-lg transition"
+              className="bg-white rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow p-6 hover:shadow-lg transition"
             >
               <div className="flex items-start justify-between">
                 <div className="flex-1">

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import ReactMapGL, { Marker, Popup, Source, Layer } from '@goongmaps/goong-map-react';
+import '@goongmaps/goong-js/dist/goong-js.css';
 import { Battery, Zap, MapPin, RefreshCw, Navigation, Car } from 'lucide-react';
 import { getAllVehiclesApi } from '../../api/vehicleApi';
 import { getBookingByCodeApi } from '../../api/bookingApi';
@@ -250,12 +251,13 @@ const AdminFleetMap = () => {
             </div>
 
             {/* Map Container */}
-            <div className="flex-1 relative bg-gray-100">
+            <div className="flex-1 relative rounded-b-xl overflow-hidden bg-gray-100 min-h-[500px]">
                 <ReactMapGL
                     {...viewport}
                     width="100%"
                     height="100%"
                     goongApiAccessToken={import.meta.env.VITE_GOONG_MAPTILES_KEY}
+                    mapStyle="https://tiles.goong.io/assets/goong_map_web.json"
                     onViewportChange={(nextViewport) => setViewport(nextViewport)}
                 >
                     {routeGeojson && (

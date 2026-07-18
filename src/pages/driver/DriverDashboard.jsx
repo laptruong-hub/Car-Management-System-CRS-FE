@@ -1,15 +1,28 @@
 import { useState, useEffect, useCallback } from "react";
-import { Star, TrendingUp, Wallet, Clock, MapPin, Users, Award, Calendar, Loader2, AlertTriangle } from "lucide-react";
-import { getDriverByUserIdApi, getDriverBookingsApi } from "../../api/bookingApi";
+import { Star, TrendingUp, Wallet, Clock, MapPin, Users, User, Award, Calendar, Loader2, AlertTriangle, MessageSquare } from "lucide-react";
+import { getDriverByUserIdApi, getDriverBookingsApi, getDriverDashboardApi, getDriverFeedbacksApi } from "../../api/bookingApi";
 
 export default function DriverDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [dashboardData, setDashboardData] = useState(null);
   const [recentTrips, setRecentTrips] = useState([]);
+  const [feedbacks, setFeedbacks] = useState([]);
   const [monthlyStats, setMonthlyStats] = useState([]);
+  const [selectedEarningsPeriod, setSelectedEarningsPeriod] = useState("month");
 
   const userId = localStorage.getItem("userId");
+
+  const formatCurrencyCompact = (value) => {
+    if (!value) return "0 ₫";
+    if (value >= 1000000) {
+      return (value / 1000000).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + " Tr";
+    }
+    if (value >= 1000) {
+      return (value / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 0 }) + " K";
+    }
+    return value.toLocaleString("vi-VN") + " ₫";
+  };
 
   const fetchData = useCallback(async () => {
     if (!userId) {
@@ -29,34 +42,54 @@ export default function DriverDashboard() {
       }
       const profileId = driverProfile.id;
 
-      // 2. Lấy tất cả booking được phân công cho tài xế này qua API chuyên biệt
+      // 2. Lấy dữ liệu thống kê từ backend API mới
+      let stats = {};
+      try {
+        const statsRes = await getDriverDashboardApi(profileId);
+        stats = statsRes.data?.data || {};
+      } catch (err) {
+        console.warn("Không thể lấy thống kê Dashboard tài xế:", err);
+      }
+
+      // 3. Lấy booking gần đây (nhiều hơn để tính trong tuần/tháng)
       const bookingsRes = await getDriverBookingsApi(profileId, null, 0, 200);
       const mine = bookingsRes.data?.data?.content || [];
 
-      // 4. Tính toán thống kê
-      let totalTrips = mine.length;
-      let completedTrips = 0;
-      let ongoingTrips = 0;
-      let cancelledTrips = 0;
-      let totalEarnings = 0;
-      let thisMonthEarnings = 0;
-      const currentMonth = new Date().getMonth() + 1;
+      // 4. Lấy danh sách đánh giá
+      try {
+        const fbRes = await getDriverFeedbacksApi(profileId);
+        setFeedbacks(fbRes.data?.data || []);
+      } catch (err) {
+        console.warn("Không thể lấy danh sách feedback:", err);
+      }
 
+      // Tính toán những trường mà backend chưa cung cấp sẵn (như ongoingTrips, expenses)
+      let ongoingTrips = 0;
+      let cancelledCount = 0;
+      let todayEarnings = 0;
+      let thisWeekEarnings = 0;
       const formattedRecentTrips = [];
 
+      const now = new Date();
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const dayOfWeek = now.getDay();
+      const diffToMonday = now.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
+      const startOfWeek = new Date(now.getFullYear(), now.getMonth(), diffToMonday).getTime();
+
       mine.forEach(booking => {
-        if (booking.status === "COMPLETED") completedTrips++;
-        else if (booking.status === "IN_PROGRESS") ongoingTrips++;
-        else if (booking.status === "CANCELLED") cancelledTrips++;
+        if (booking.status === "IN_PROGRESS") ongoingTrips++;
+        if (booking.status === "CANCELLED") cancelledCount++;
 
-        // Gia su tien = tong tien booking (thực tế có thể phải chia ra)
         if (booking.status === "COMPLETED") {
-          totalEarnings += booking.totalAmount || 0;
           const bookingDate = new Date(booking.createdAt);
-          if (bookingDate.getMonth() + 1 === currentMonth) {
-            thisMonthEarnings += booking.totalAmount || 0;
+          const bookingTime = bookingDate.getTime();
+          
+          if (bookingTime >= startOfToday) {
+            todayEarnings += (booking.totalAmount || 0);
           }
-
+          if (bookingTime >= startOfWeek) {
+            thisWeekEarnings += (booking.totalAmount || 0);
+          }
           formattedRecentTrips.push({
             id: booking.id,
             bookingCode: booking.bookingCode,
@@ -64,7 +97,7 @@ export default function DriverDashboard() {
             from: "CRS Hub",
             to: booking.deliveryAddress || "Trả tại bãi",
             earnings: booking.totalAmount || 0,
-            rating: 5, // Tạm thời hardcode 5 vì chưa có model review trong booking
+            rating: 5, // Vẫn hardcode 5 ở list nếu chưa có detail, hoặc có thể lấy từ backend sau
             passenger: booking.userId,
             time: bookingDate.getTime() // Để sort
           });
@@ -74,21 +107,26 @@ export default function DriverDashboard() {
       // Sort recent trips by newest first
       formattedRecentTrips.sort((a, b) => b.time - a.time);
 
+      const backendTotalEarnings = stats.totalEarnings || 0;
+      const backendThisMonthEarnings = stats.thisMonthEarnings || 0;
+
       setDashboardData({
         driverName: driverProfile.fullName || driverProfile.userId || "Tài xế",
-        rating: driverProfile.averageRating || 5.0,
-        totalRating: driverProfile.totalFeedback || 0,
-        totalTrips,
-        totalEarnings,
-        thisMonthEarnings,
-        totalExpenses: totalEarnings * 0.2, // Giả sử chi phí xăng xe = 20% doanh thu
-        thisMonthExpenses: thisMonthEarnings * 0.2,
-        ongoingTrips,
-        completedTrips,
-        cancelledTrips,
-        averageRating: driverProfile.averageRating || 5.0,
-        acceptanceRate: totalTrips > 0 ? Math.round(((totalTrips - cancelledTrips) / totalTrips) * 100) : 100,
-        cancellationRate: totalTrips > 0 ? Math.round((cancelledTrips / totalTrips) * 100) : 0,
+        rating: stats.rating || 0.0,
+        totalRating: stats.totalRating || 0,
+        totalTrips: stats.totalTrips || 0,
+        totalEarnings: backendTotalEarnings,
+        thisMonthEarnings: backendThisMonthEarnings,
+        thisWeekEarnings: thisWeekEarnings,
+        todayEarnings: todayEarnings,
+        totalExpenses: backendTotalEarnings * 0.2, // Giả sử chi phí xăng xe = 20% doanh thu
+        thisMonthExpenses: backendThisMonthEarnings * 0.2,
+        ongoingTrips: ongoingTrips,
+        completedTrips: stats.completedTrips || 0,
+        cancelledTrips: cancelledCount,
+        averageRating: stats.rating || 0.0,
+        acceptanceRate: stats.acceptanceRate || 100,
+        cancellationRate: stats.cancellationRate || 0,
       });
 
       setRecentTrips(formattedRecentTrips.slice(0, 5));
@@ -140,203 +178,119 @@ export default function DriverDashboard() {
         <p className="text-gray-600">Đây là dashboard cá nhân của bạn</p>
       </div>
 
-      {/* === RATING & STATS CARDS === */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-        {/* Rating Card */}
-        <div className="bg-gradient-to-br from-yellow-50 to-yellow-100 rounded-xl shadow-md p-6 border border-yellow-200">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-gray-700 font-semibold">Đánh giá của bạn</h3>
-            <Star className="text-yellow-500" size={24} />
-          </div>
-          <div className="flex items-baseline space-x-2">
-            <span className="text-3xl font-bold text-gray-800">{Number(dashboardData.rating).toFixed(1)}</span>
-            <span className="text-gray-600">/5.0</span>
-          </div>
-          <p className="text-sm text-gray-600 mt-2">
-            Từ {dashboardData.totalRating} chuyến
-          </p>
-        </div>
-
-        {/* Total Trips */}
-        <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-xl shadow-md p-6 border border-blue-200">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-gray-700 font-semibold">Tổng chuyến đi</h3>
-            <MapPin className="text-blue-500" size={24} />
-          </div>
-          <div className="text-3xl font-bold text-gray-800">
-            {dashboardData.totalTrips}
-          </div>
-          <p className="text-sm text-gray-600 mt-2">
-            {dashboardData.completedTrips} hoàn thành
-          </p>
-        </div>
-
-        {/* Monthly Earnings */}
-        <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-xl shadow-md p-6 border border-green-200">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-gray-700 font-semibold">Thu tháng này</h3>
-            <TrendingUp className="text-green-500" size={24} />
-          </div>
-          <div className="text-2xl font-bold text-gray-800">
-            {(dashboardData.thisMonthEarnings / 1000000).toFixed(1)}M
-          </div>
-          <p className="text-sm text-gray-600 mt-2">
-            Tổng: {(dashboardData.totalEarnings / 1000000).toFixed(1)}M
-          </p>
-        </div>
-
-        {/* Acceptance Rate */}
-        <div className="bg-gradient-to-br from-purple-50 to-purple-100 rounded-xl shadow-md p-6 border border-purple-200">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-gray-700 font-semibold">Tỉ lệ hoàn thành</h3>
-            <Award className="text-purple-500" size={24} />
-          </div>
-          <div className="text-3xl font-bold text-gray-800">
-            {dashboardData.acceptanceRate}%
-          </div>
-          <p className="text-sm text-gray-600 mt-2">
-            Hủy: {dashboardData.cancellationRate}%
-          </p>
-        </div>
-      </div>
-
-      {/* === FINANCIAL OVERVIEW === */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
-        {/* Income Overview */}
-        <div className="bg-white rounded-xl shadow-md border border-gray-200 p-6">
-          <h2 className="text-xl font-bold text-gray-800 mb-6 flex items-center space-x-2">
-            <Wallet className="text-green-500" size={24} />
-            <span>Tổng quan doanh thu hệ thống</span>
-          </h2>
-
-          <div className="space-y-4">
-            <div className="flex justify-between items-center p-4 bg-green-50 rounded-lg border border-green-100">
-              <div>
-                <p className="text-sm text-gray-600">Doanh thu chuyến đã chạy</p>
-                <p className="text-2xl font-bold text-green-600">
-                  {(dashboardData.totalEarnings / 1000000).toFixed(1)}M
-                </p>
+      {/* === RATING & STATS CARDS (TOP 4 QUAN TRỌNG NHẤT) === */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+        {/* Card Thu Nhập */}
+        <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 flex flex-col justify-between relative overflow-hidden group">
+          <div className="absolute -right-4 -top-4 w-24 h-24 bg-green-50 rounded-full transition-transform group-hover:scale-110 -z-10"></div>
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <select 
+                value={selectedEarningsPeriod}
+                onChange={(e) => setSelectedEarningsPeriod(e.target.value)}
+                className="text-gray-500 font-medium text-sm uppercase tracking-wider bg-transparent border-none outline-none cursor-pointer focus:ring-0 px-0 -ml-1"
+              >
+                <option value="today">Thu hôm nay</option>
+                <option value="week">Thu tuần này</option>
+                <option value="month">Thu tháng này</option>
+                <option value="total">Tổng thu nhập</option>
+              </select>
+              <div className="p-2 bg-green-100/50 rounded-lg text-green-600 shrink-0">
+                <TrendingUp size={20} />
               </div>
-              <TrendingUp className="text-green-500" size={32} />
             </div>
-
-            <div className="flex justify-between items-center p-4 bg-blue-50 rounded-lg border border-blue-100">
-              <div>
-                <p className="text-sm text-gray-600">Tháng hiện tại</p>
-                <p className="text-2xl font-bold text-blue-600">
-                  {(dashboardData.thisMonthEarnings / 1000000).toFixed(1)}M
-                </p>
-              </div>
-              <Calendar className="text-blue-500" size={32} />
+            
+            <div 
+              className="text-4xl font-black text-green-600 tracking-tight"
+              title={`${Number(
+                selectedEarningsPeriod === 'today' ? dashboardData.todayEarnings :
+                selectedEarningsPeriod === 'week' ? dashboardData.thisWeekEarnings :
+                selectedEarningsPeriod === 'month' ? dashboardData.thisMonthEarnings :
+                dashboardData.totalEarnings
+              ).toLocaleString("vi-VN")} ₫`}
+            >
+              {formatCurrencyCompact(
+                selectedEarningsPeriod === 'today' ? dashboardData.todayEarnings :
+                selectedEarningsPeriod === 'week' ? dashboardData.thisWeekEarnings :
+                selectedEarningsPeriod === 'month' ? dashboardData.thisMonthEarnings :
+                dashboardData.totalEarnings
+              )}
             </div>
-
-            <div className="mt-6 pt-6 border-t border-gray-100">
-              <p className="text-sm text-gray-600 mb-2">Trung bình mỗi chuyến hoàn thành</p>
-              <p className="text-2xl font-bold text-gray-800">
-                {dashboardData.completedTrips > 0
-                  ? (dashboardData.totalEarnings / dashboardData.completedTrips / 1000).toFixed(0)
-                  : 0}K
-              </p>
-            </div>
+          </div>
+          
+          <div className="mt-4 pt-4 border-t border-gray-100 flex items-center justify-between">
+            <p className="text-sm text-gray-500 font-medium flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-green-500"></span>
+              Tổng thu:
+            </p>
+            <p className="text-sm font-bold text-gray-700">{formatCurrencyCompact(dashboardData.totalEarnings)}</p>
           </div>
         </div>
 
-        {/* Expenses Overview (Giả lập) */}
-        <div className="bg-white rounded-xl shadow-md border border-gray-200 p-6">
-          <h2 className="text-xl font-bold text-gray-800 mb-6 flex items-center space-x-2">
-            <Wallet className="text-red-500" size={24} />
-            <span>Ước lượng vận hành (Tạm tính)</span>
-          </h2>
-
-          <div className="space-y-4">
-            <div className="flex justify-between items-center p-4 bg-red-50 rounded-lg border border-red-100">
-              <div>
-                <p className="text-sm text-gray-600">Tổng chi phí dự tính</p>
-                <p className="text-2xl font-bold text-red-600">
-                  {(dashboardData.totalExpenses / 1000000).toFixed(1)}M
-                </p>
+        {/* Chuyến đang chạy (Thông tin cần thiết để làm việc) */}
+        <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 flex flex-col justify-between relative overflow-hidden group">
+          <div className="absolute -right-4 -top-4 w-24 h-24 bg-purple-50 rounded-full transition-transform group-hover:scale-110 -z-10"></div>
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-gray-500 font-medium text-sm uppercase tracking-wider">Chuyến đang chạy</h3>
+              <div className="p-2 bg-purple-100/50 rounded-lg text-purple-600">
+                <Clock size={20} />
               </div>
-              <Wallet className="text-red-500" size={32} />
             </div>
-
-            <div className="flex justify-between items-center p-4 bg-orange-50 rounded-lg border border-orange-100">
-              <div>
-                <p className="text-sm text-gray-600">Chi tháng này</p>
-                <p className="text-2xl font-bold text-orange-600">
-                  {(dashboardData.thisMonthExpenses / 1000000).toFixed(2)}M
-                </p>
-              </div>
-              <Calendar className="text-orange-500" size={32} />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* === PERFORMANCE METRICS === */}
-      <div className="bg-white rounded-xl shadow-md border border-gray-200 p-6 mb-8">
-        <h2 className="text-xl font-bold text-gray-800 mb-6 flex items-center gap-2">
-          <Star className="text-yellow-500" /> Hiệu suất của tôi
-        </h2>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* Performance Item 1 */}
-          <div className="p-4 bg-gradient-to-br from-blue-50 to-blue-100 rounded-xl border border-blue-200">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-gray-700 font-medium">Đánh giá trung bình</p>
-              <Star className="text-yellow-500" size={20} />
-            </div>
-            <div className="flex items-baseline space-x-1">
-              <span className="text-3xl font-bold text-gray-800">
-                {Number(dashboardData.averageRating).toFixed(1)}
-              </span>
-              <span className="text-gray-600">/5</span>
-            </div>
-            <div className="flex items-center space-x-1 mt-2">
-              {[...Array(5)].map((_, i) => (
-                <Star
-                  key={i}
-                  size={16}
-                  className={i < Math.round(dashboardData.averageRating) ? "fill-yellow-400 text-yellow-400" : "text-gray-300"}
-                />
-              ))}
-            </div>
-          </div>
-
-          {/* Performance Item 2 */}
-          <div className="p-4 bg-gradient-to-br from-green-50 to-green-100 rounded-xl border border-green-200">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-gray-700 font-medium">Tỉ lệ hoàn thành</p>
-              <TrendingUp className="text-green-500" size={20} />
-            </div>
-            <div className="text-3xl font-bold text-gray-800">
-              {dashboardData.acceptanceRate}%
-            </div>
-            <div className="w-full bg-gray-300 rounded-full h-2 mt-2">
-              <div
-                className="bg-green-500 h-2 rounded-full"
-                style={{ width: `${dashboardData.acceptanceRate}%` }}
-              ></div>
-            </div>
-          </div>
-
-          {/* Performance Item 3 */}
-          <div className="p-4 bg-gradient-to-br from-purple-50 to-purple-100 rounded-xl border border-purple-200">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-gray-700 font-medium">Chuyến đang chạy</p>
-              <Clock className="text-purple-500" size={20} />
-            </div>
-            <div className="text-3xl font-bold text-gray-800">
+            <div className="text-4xl font-black text-gray-800 tracking-tight">
               {dashboardData.ongoingTrips}
             </div>
-            <p className="text-sm text-gray-600 mt-2">
-              Booking trạng thái IN_PROGRESS
-            </p>
           </div>
+          <p className="text-sm text-gray-500 mt-4 font-medium flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-purple-500"></span>
+            Booking đang diễn ra
+          </p>
+        </div>
+
+        {/* Đánh giá trung bình */}
+        <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 flex flex-col justify-between relative overflow-hidden group">
+          <div className="absolute -right-4 -top-4 w-24 h-24 bg-yellow-50 rounded-full transition-transform group-hover:scale-110 -z-10"></div>
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-gray-500 font-medium text-sm uppercase tracking-wider">Đánh giá trung bình</h3>
+              <div className="p-2 bg-yellow-100/50 rounded-lg text-yellow-600">
+                <Star size={20} className="fill-current" />
+              </div>
+            </div>
+            <div className="flex items-baseline space-x-2">
+              <span className="text-4xl font-black text-gray-800 tracking-tight">{Number(dashboardData.rating).toFixed(1)}</span>
+              <span className="text-gray-400 font-medium">/ 5.0</span>
+            </div>
+          </div>
+          <p className="text-sm text-gray-500 mt-4 font-medium flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-yellow-400"></span>
+            Từ {dashboardData.totalRating} chuyến đi
+          </p>
+        </div>
+
+        {/* Tổng chuyến đi */}
+        <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 flex flex-col justify-between relative overflow-hidden group">
+          <div className="absolute -right-4 -top-4 w-24 h-24 bg-blue-50 rounded-full transition-transform group-hover:scale-110 -z-10"></div>
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-gray-500 font-medium text-sm uppercase tracking-wider">Tổng chuyến đi</h3>
+              <div className="p-2 bg-blue-100/50 rounded-lg text-blue-600">
+                <MapPin size={20} />
+              </div>
+            </div>
+            <div className="text-4xl font-black text-gray-800 tracking-tight">
+              {dashboardData.totalTrips}
+            </div>
+          </div>
+          <p className="text-sm text-gray-500 mt-4 font-medium flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+            {dashboardData.completedTrips} đã hoàn thành
+          </p>
         </div>
       </div>
 
       {/* === RECENT TRIPS === */}
-      <div className="bg-white rounded-xl shadow-md border border-gray-200 p-6">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow p-6">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
             <Clock className="text-blue-500" /> Chuyến đã hoàn thành gần đây
@@ -382,26 +336,50 @@ export default function DriverDashboard() {
         </div>
       </div>
 
-      {/* === QUICK ACTIONS === */}
-      <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-4">
-        <a
-          href="/driver"
-          className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow p-5 text-center font-semibold transition flex items-center justify-center gap-2"
-        >
-          📍 Điểm danh & Nhận chuyến
-        </a>
-        <a
-          href="/driver/history"
-          className="bg-green-600 hover:bg-green-700 text-white rounded-xl shadow p-5 text-center font-semibold transition flex items-center justify-center gap-2"
-        >
-          📋 Lịch sử công việc
-        </a>
-        <a
-          href="/driver/profile"
-          className="bg-purple-600 hover:bg-purple-700 text-white rounded-xl shadow p-5 text-center font-semibold transition flex items-center justify-center gap-2"
-        >
-          👤 Cập nhật hồ sơ
-        </a>
+
+      {/* === RECENT FEEDBACKS === */}
+      <div className="mt-8 bg-white rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow p-6 mb-8">
+        <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2 mb-6">
+          <MessageSquare className="text-blue-500" /> Phản hồi từ khách hàng
+        </h2>
+
+        {feedbacks.length === 0 ? (
+          <div className="text-center py-8 bg-gray-50 rounded-xl border border-gray-100">
+            <p className="text-gray-500 font-medium">Chưa có đánh giá nào từ khách hàng.</p>
+            <p className="text-sm text-gray-400 mt-1">Hoàn thành thêm nhiều chuyến đi để nhận đánh giá nhé!</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {feedbacks.slice(0, 6).map((fb) => (
+              <div key={fb.id} className="bg-gray-50/50 p-4 rounded-xl border border-gray-100 hover:shadow-md transition duration-200">
+                <div className="flex justify-between items-start mb-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold">
+                      <User size={18} />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-gray-800 text-sm">Chuyến xe #{fb.rentalUnitId}</p>
+                      <p className="text-xs text-gray-500">{new Date(fb.createdAt).toLocaleDateString("vi-VN")}</p>
+                    </div>
+                  </div>
+                  <div className="flex gap-0.5">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Star
+                        key={star}
+                        size={14}
+                        className={star <= fb.rating ? "fill-yellow-400 text-yellow-400" : "fill-gray-200 text-gray-200"}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="bg-white p-3 rounded-lg border border-gray-100 text-sm text-gray-700 italic relative">
+                  <div className="absolute -top-2 left-4 w-4 h-4 bg-white border-t border-l border-gray-100 rotate-45"></div>
+                  <span className="relative z-10">"{fb.comment || "Khách hàng không để lại nhận xét."}"</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

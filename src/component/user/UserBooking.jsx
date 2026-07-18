@@ -10,6 +10,7 @@ import {
   getBookingsByUserApi,
   cancelBookingApi,
   processPaymentApi,
+  createDriverFeedbackApi,
 } from "../../api/bookingApi";
 import { useNotification } from "../../context/NotificationContext";
 import AddressAutocomplete from "./AddressAutocomplete";
@@ -179,12 +180,105 @@ function PaymentModal({ booking, invoice, onClose, onPaid }) {
   );
 }
 
+// ─── Driver Feedback Modal ─────────────────────────────────────────────────
+function DriverFeedbackModal({ unit, onClose, onSubmitted }) {
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [err, setErr] = useState(null);
+
+  const handleSubmit = async () => {
+    setSubmitting(true);
+    setErr(null);
+    try {
+      await createDriverFeedbackApi({
+        rentalUnitId: unit.id,
+        driverId: unit.driverId,
+        rating,
+        comment,
+      });
+      onSubmitted();
+    } catch (e) {
+      setErr(e.response?.data?.message || "Không thể gửi đánh giá.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/50" onClick={() => !submitting && onClose()} />
+      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-5 animate-fade-in-up">
+        <div className="flex justify-between items-center">
+          <h3 className="text-lg font-bold text-gray-800">Đánh giá Tài xế</h3>
+          {!submitting && (
+            <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition">
+              <X size={20} />
+            </button>
+          )}
+        </div>
+
+        <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm space-y-1">
+          <p className="font-semibold text-blue-800">Tài xế: {unit.driverName || "Chưa rõ"}</p>
+          <p className="text-blue-600 text-xs">Biển số xe: {unit.vehiclePlateNumber || "—"}</p>
+        </div>
+
+        <div className="space-y-2 text-center">
+          <p className="text-sm font-medium text-gray-700">Chất lượng phục vụ của tài xế?</p>
+          <div className="flex justify-center gap-2">
+            {[1, 2, 3, 4, 5].map((star) => (
+              <button
+                key={star}
+                type="button"
+                onClick={() => setRating(star)}
+                className={`text-3xl transition-transform hover:scale-110 ${star <= rating ? "text-yellow-400" : "text-gray-200"}`}
+              >
+                ★
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-sm font-medium text-gray-700">Nhận xét (tuỳ chọn)</label>
+          <textarea
+            className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 resize-none h-24"
+            placeholder="Chia sẻ trải nghiệm của bạn..."
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+          />
+        </div>
+
+        {err && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{err}</p>}
+
+        <div className="flex gap-3">
+          <button
+            onClick={onClose}
+            disabled={submitting}
+            className="flex-1 py-2.5 border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition font-medium disabled:opacity-40"
+          >
+            Huỷ
+          </button>
+          <button
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="flex-1 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            {submitting ? <Loader2 size={16} className="animate-spin" /> : "Gửi đánh giá"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Booking History Card ──────────────────────────────────────────────────
 function HistoryCard({ booking, onCancelled, onPaymentDone }) {
   const [cancelling, setCancelling] = useState(false);
   const [cancelInput, setCancelInput] = useState(false);
   const [reason, setReason] = useState("");
   const [showPayModal, setShowPayModal] = useState(false);
+  const [feedbackUnit, setFeedbackUnit] = useState(null); // Lưu trữ unit đang được đánh giá
   const statusCfg = STATUS_CONFIG[booking.status] || STATUS_CONFIG.PENDING;
 
   const handleCancel = async () => {
@@ -201,7 +295,10 @@ function HistoryCard({ booking, onCancelled, onPaymentDone }) {
   };
 
   const canCancel = booking.status === "PENDING" || booking.status === "CONFIRMED";
-  const units = booking.rentalUnits || [];
+  // Filter out duplicate units in case of backend join fetch issues
+  const units = (booking.rentalUnits || []).filter((u, index, self) =>
+    index === self.findIndex((t) => t.id === u.id)
+  );
 
   // Invoice logic
   const unpaidInvoice = booking.invoices?.find((inv) => inv.status === "UNPAID");
@@ -243,25 +340,70 @@ function HistoryCard({ booking, onCancelled, onPaymentDone }) {
           </div>
         </div>
 
-        {booking.deliveryAddress && (
-          <div className="flex items-start gap-2 text-gray-700 bg-blue-50 rounded-lg px-3 py-2">
-            <MapPin size={14} className="text-blue-500 mt-0.5 shrink-0" />
-            <span className="text-xs">{booking.deliveryAddress}</span>
+        {booking.pickupAddress && booking.dropoffAddress ? (
+          <div className="flex flex-col gap-2 bg-blue-50/60 rounded-xl px-4 py-3 border border-blue-100/60 shadow-sm mt-2">
+            <div className="flex gap-3">
+              <div className="w-4 flex flex-col items-center mt-1">
+                <div className="w-2.5 h-2.5 rounded-full bg-blue-600 shadow-sm"></div>
+                <div className="w-0.5 h-full bg-gradient-to-b from-blue-400 to-red-400 my-1 min-h-[16px]"></div>
+              </div>
+              <div className="flex-1 pb-2">
+                <span className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">Điểm đón</span>
+                <span className="text-xs text-gray-700 font-medium leading-snug">{booking.pickupAddress}</span>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <div className="w-4 flex flex-col items-center mt-0.5">
+                <MapPin size={14} className="text-red-500 drop-shadow-sm" />
+              </div>
+              <div className="flex-1">
+                <span className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">Điểm đến</span>
+                <span className="text-xs text-gray-700 font-medium leading-snug">{booking.dropoffAddress}</span>
+              </div>
+            </div>
           </div>
-        )}
+        ) : booking.deliveryAddress ? (
+          <div className="flex items-start gap-2.5 text-gray-700 bg-blue-50/60 rounded-xl px-4 py-3 border border-blue-100/60 shadow-sm mt-2">
+            <MapPin size={16} className="text-blue-500 mt-0.5 shrink-0 drop-shadow-sm" />
+            <div>
+              <span className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">Giao nhận xe</span>
+              <span className="text-xs font-medium leading-snug">{booking.deliveryAddress}</span>
+            </div>
+          </div>
+        ) : null}
 
         {units.length > 0 && (
-          <div className="space-y-1.5">
+          <div className="space-y-2 mt-4">
             {units.map((u) => (
-              <div key={u.id} className="flex items-center justify-between text-xs bg-gray-50 px-3 py-2 rounded-lg border border-gray-100">
-                <span className="flex items-center gap-1.5 text-gray-700">
-                  <Car size={13} /> Xe #{u.vehicleId}
-                  {u.isWithDriver
-                    ? <span className="text-purple-600 bg-purple-50 px-1.5 rounded-full border border-purple-100 ml-1">Có tài xế</span>
-                    : <span className="text-orange-600 bg-orange-50 px-1.5 rounded-full border border-orange-100 ml-1">Tự lái</span>
-                  }
-                </span>
-                <span className="text-gray-400">{fmtDate(u.startTime)} → {fmtDate(u.endTime)}</span>
+              <div key={u.id} className="flex flex-col text-xs bg-gray-50/80 px-4 py-3 rounded-xl border border-gray-100 shadow-sm gap-2.5 transition hover:shadow-md">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <span className="flex items-center gap-1.5 text-gray-800 font-bold text-[13px]">
+                      <Car size={14} className="text-blue-600" /> Xe #{u.vehicleId} {u.vehiclePlateNumber && <span className="font-mono text-gray-500 font-normal">({u.vehiclePlateNumber})</span>}
+                    </span>
+                    <div className="flex items-center mt-0.5">
+                      {u.isWithDriver
+                        ? <span className="text-purple-700 bg-purple-100/80 px-2.5 py-1 rounded-md border border-purple-200/60 font-semibold shadow-sm flex items-center gap-1.5">
+                            <User size={12} /> {u.driverName || "Đang chờ xếp tài xế"}
+                          </span>
+                        : <span className="text-orange-700 bg-orange-100/80 px-2.5 py-1 rounded-md border border-orange-200/60 font-semibold shadow-sm">Khách tự lái</span>
+                      }
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end gap-2 text-right">
+                    <span className="text-gray-500 font-medium whitespace-nowrap bg-white px-2.5 py-1.5 rounded-lg border border-gray-200/60 shadow-sm">
+                      {fmtDate(u.startTime)} <br className="hidden sm:block" /><span className="text-gray-300 mx-1">→</span> {fmtDate(u.endTime)}
+                    </span>
+                    {booking.status === "COMPLETED" && u.isWithDriver && u.driverId && !u.hasFeedback && (
+                      <button
+                        onClick={() => setFeedbackUnit(u)}
+                        className="text-[11px] px-3 py-1.5 bg-gradient-to-r from-yellow-400 to-amber-500 text-white hover:from-yellow-500 hover:to-amber-600 rounded-lg font-bold transition shadow-sm hover:shadow active:scale-95 mt-1 flex items-center gap-1"
+                      >
+                        ★ Đánh giá tài xế
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             ))}
           </div>
@@ -341,6 +483,18 @@ function HistoryCard({ booking, onCancelled, onPaymentDone }) {
           onPaid={() => {
             setShowPayModal(false);
             onPaymentDone();
+          }}
+        />
+      )}
+
+      {/* Feedback modal */}
+      {feedbackUnit && (
+        <DriverFeedbackModal
+          unit={feedbackUnit}
+          onClose={() => setFeedbackUnit(null)}
+          onSubmitted={() => {
+            setFeedbackUnit(null);
+            onCancelled(); // tái sử dụng onCancelled (hoặc đổi tên thành onRefresh) để tải lại danh sách
           }}
         />
       )}

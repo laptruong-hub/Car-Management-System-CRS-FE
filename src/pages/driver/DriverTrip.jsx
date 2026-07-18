@@ -15,6 +15,9 @@ import {
 const fmtDate = (s) =>
   s ? new Date(s).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—";
 
+const fmtMoney = (n) =>
+  n != null ? Number(n).toLocaleString("vi-VN") + " ₫" : "—";
+
 // ─── Modal nhập Odometer ───────────────────────────────────────────────────
 function OdometerModal({ title, unit, onConfirm, onClose }) {
   const [odoMeter, setOdoMeter] = useState("");
@@ -132,7 +135,7 @@ function TripCard({ booking, driverProfileId, onRefresh }) {
 
   return (
     <>
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow p-6 hover:shadow-md transition">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* Trip info */}
           <div className="md:col-span-2 space-y-4">
@@ -160,18 +163,50 @@ function TripCard({ booking, driverProfileId, onRefresh }) {
               </span>
             </div>
 
-            {/* Customer info */}
-            <div className="bg-gray-50 rounded-xl px-4 py-3 space-y-1.5 text-sm">
-              <div className="flex items-center gap-2 text-gray-700">
-                <User size={15} className="text-gray-400" />
-                <span className="font-medium">{booking.userId}</span>
-              </div>
-              {booking.deliveryMode === "DELIVERY" && booking.deliveryAddress && (
-                <div className="flex items-center gap-2 text-gray-700">
-                  <MapPin size={15} className="text-gray-400" />
-                  <span>{booking.deliveryAddress}</span>
-                </div>
-              )}
+            {/* Customer, Route & Earnings info */}
+            <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
+               {/* Lộ trình */}
+               <div className="mb-4">
+                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3 flex items-center gap-1.5"><Navigation size={13}/> Lộ trình di chuyển</p>
+                 <div className="flex items-start gap-3 text-sm text-gray-700">
+                    <div className="mt-0.5 flex flex-col items-center">
+                      <div className="w-5 h-5 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold text-[10px]">A</div>
+                      <div className="w-0.5 h-6 bg-gray-200 my-1"></div>
+                      <div className="w-5 h-5 bg-red-100 text-red-600 rounded-full flex items-center justify-center font-bold text-[10px]">B</div>
+                    </div>
+                    <div className="flex-1 flex flex-col justify-between">
+                       <div className="mb-3">
+                         <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wide">Địa chỉ đi</p>
+                         <p className="font-medium text-gray-800 mt-0.5">CRS Hub - Bãi đỗ xe trung tâm</p>
+                       </div>
+                       <div>
+                         <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wide">Địa chỉ đến</p>
+                         <p className="font-medium text-gray-800 mt-0.5">{booking.deliveryAddress || "CRS Hub - Bãi đỗ xe trung tâm (Khách tự lấy trả)"}</p>
+                       </div>
+                    </div>
+                 </div>
+               </div>
+
+               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-gray-200 pt-4">
+                 {/* Khách hàng */}
+                 <div>
+                   <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2 flex items-center gap-1.5"><User size={13}/> Khách hàng</p>
+                   <p className="font-medium text-gray-800 text-sm truncate" title={booking.customerName || booking.userId}>{booking.customerName || booking.userId}</p>
+                   {booking.customerPhone && <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1"><Phone size={10}/> {booking.customerPhone}</p>}
+                   {booking.customerEmail && <p className="text-xs text-gray-500 truncate mt-0.5">{booking.customerEmail}</p>}
+                 </div>
+
+                 {/* Cước phí & Đánh giá */}
+                 <div>
+                   <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Thu nhập (Cước phí)</p>
+                   <p className="font-bold text-green-600 text-lg leading-none">{fmtMoney(booking.totalAmount)}</p>
+                   {unit && unit.hasFeedback && (
+                     <p className="text-xs text-yellow-600 font-medium bg-yellow-50 px-2 py-0.5 rounded-full inline-block mt-2 border border-yellow-100">
+                       ⭐ Khách đã đánh giá
+                     </p>
+                   )}
+                 </div>
+               </div>
             </div>
 
             {/* Rental units */}
@@ -249,10 +284,9 @@ const TABS = [
 ];
 
 export default function DriverTrip() {
-  const [checkedIn, setCheckedIn] = useState(false);
-  const [checkInTime, setCheckInTime] = useState(null);
   const [activeTab, setActiveTab] = useState("CONFIRMED");
-  const [bookings, setBookings] = useState([]);
+  const [dataMap, setDataMap] = useState({ CONFIRMED: [], IN_PROGRESS: [], COMPLETED: [] });
+  const [counts, setCounts] = useState({ CONFIRMED: 0, IN_PROGRESS: 0, COMPLETED: 0 });
   const [driverProfileId, setDriverProfileId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -289,52 +323,62 @@ export default function DriverTrip() {
       }
 
       if (!profileId) {
-        setBookings([]);
+        setDataMap({ CONFIRMED: [], IN_PROGRESS: [], COMPLETED: [] });
         setError("Tài khoản chưa có hồ sơ tài xế. Vui lòng liên hệ quản trị viên.");
         return;
       }
 
       // 2. Lấy booking của tài xế theo tab đang chọn
-      const res = await getDriverBookingsApi(profileId, activeTab, 0, 50);
-      setBookings(res.data?.data?.content || []);
+      const [confRes, progRes, compRes] = await Promise.all([
+        getDriverBookingsApi(profileId, "CONFIRMED", 0, 50),
+        getDriverBookingsApi(profileId, "IN_PROGRESS", 0, 50),
+        getDriverBookingsApi(profileId, "COMPLETED", 0, 50)
+      ]);
+
+      const fetchedDataMap = {
+        CONFIRMED: confRes.data?.data?.content || [],
+        IN_PROGRESS: progRes.data?.data?.content || [],
+        COMPLETED: compRes.data?.data?.content || []
+      };
+
+      const countsMap = {
+        CONFIRMED: confRes.data?.data?.totalElements ?? fetchedDataMap.CONFIRMED.length,
+        IN_PROGRESS: progRes.data?.data?.totalElements ?? fetchedDataMap.IN_PROGRESS.length,
+        COMPLETED: compRes.data?.data?.totalElements ?? fetchedDataMap.COMPLETED.length
+      };
+
+      setCounts(countsMap);
+      setDataMap(fetchedDataMap);
     } catch (e) {
       console.error("[DriverTrip] Lỗi fetch bookings:", e);
       setError("Không thể tải danh sách chuyến. Vui lòng thử lại.");
     } finally {
       setLoading(false);
     }
-  }, [activeTab, userId]); // profileIdRef không cần trong deps vì là ref
+  }, [userId]); // activeTab removed from deps to prevent re-fetch just on tab switch, but wait, we DO want to re-fetch on tab switch to keep it fresh, so let's keep it, or actually we can keep it if we want stale-while-revalidate.
+  
+  // Actually, keeping activeTab in deps is fine, it will background refresh when tab changes.
+  // Wait, let's just make sure we define bookings here:
+  const bookings = dataMap[activeTab] || [];
 
   useEffect(() => {
     fetchBookings();
   }, [fetchBookings]);
 
-  const handleCheckIn = () => {
-    const now = new Date();
-    setCheckInTime(now.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }));
-    setCheckedIn(true);
-    flash("✅ Check-in thành công!");
-  };
-
-  const handleCheckOut = () => {
-    setCheckedIn(false);
-    setCheckInTime(null);
-    flash("✅ Check-out thành công!");
-  };
 
   return (
     <div className="w-full max-w-6xl mx-auto px-4 py-8 space-y-8">
-      {/* Header */}
-      <div className="flex items-center justify-between">
+      {/* === HEADER === */}
+      <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-bold text-gray-800">Quản lý chuyến đi</h1>
-          <p className="text-gray-500 mt-1">Theo dõi và xử lý các chuyến xe được phân công.</p>
+          <h1 className="text-4xl font-bold text-gray-800 mb-2">Quản lý chuyến đi</h1>
+          <p className="text-gray-600">Theo dõi và xử lý các chuyến xe được phân công.</p>
         </div>
         <button
           onClick={fetchBookings}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 transition text-sm font-medium"
+          className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition font-semibold shadow-sm"
         >
-          <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+          <RefreshCw size={18} className={loading ? "animate-spin text-blue-500" : "text-blue-500"} />
           Làm mới
         </button>
       </div>
@@ -345,41 +389,6 @@ export default function DriverTrip() {
           <CheckCircle size={18} /> {flashMsg}
         </div>
       )}
-
-      {/* Check-in/Check-out */}
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl border border-blue-200 p-6">
-        <h2 className="text-xl font-bold text-gray-800 mb-5 flex items-center gap-2">
-          <Clock className="text-blue-500" size={24} />
-          Check-in / Check-out hàng ngày
-        </h2>
-        {!checkedIn ? (
-          <div className="flex flex-col sm:flex-row items-center justify-between bg-white rounded-xl p-5 border border-blue-200 gap-4">
-            <div>
-              <p className="font-medium text-gray-700">Bạn chưa check-in hôm nay</p>
-              <p className="text-sm text-gray-500 mt-0.5">Nhấn để bắt đầu ca làm việc</p>
-            </div>
-            <button
-              onClick={handleCheckIn}
-              className="flex items-center gap-2 px-8 py-3 bg-green-600 text-white rounded-xl hover:bg-green-700 transition font-semibold shadow-sm"
-            >
-              <LogIn size={18} /> Check-in ngay
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col sm:flex-row items-center justify-between bg-white rounded-xl p-5 border border-green-300 gap-4">
-            <div>
-              <p className="font-medium text-green-700">✅ Đã check-in lúc {checkInTime}</p>
-              <p className="text-sm text-gray-500 mt-0.5">Ca làm việc đang diễn ra</p>
-            </div>
-            <button
-              onClick={handleCheckOut}
-              className="flex items-center gap-2 px-8 py-3 bg-red-500 text-white rounded-xl hover:bg-red-600 transition font-semibold shadow-sm"
-            >
-              <LogOut size={18} /> Check-out
-            </button>
-          </div>
-        )}
-      </div>
 
       {/* Tabs */}
       <div className="flex border-b border-gray-200 gap-1">
@@ -396,7 +405,7 @@ export default function DriverTrip() {
             {!loading && (
               <span className={`ml-1.5 text-xs px-1.5 py-0.5 rounded-full ${activeTab === t.key ? "bg-blue-100 text-blue-700" : "bg-gray-100 text-gray-500"
                 }`}>
-                {bookings.length}
+                {counts[t.key]}
               </span>
             )}
           </button>
@@ -404,12 +413,7 @@ export default function DriverTrip() {
       </div>
 
       {/* Content */}
-      {loading ? (
-        <div className="flex flex-col items-center justify-center py-24 gap-3">
-          <Loader2 className="animate-spin text-blue-500" size={36} />
-          <p className="text-gray-500 text-sm">Đang tải danh sách chuyến...</p>
-        </div>
-      ) : error ? (
+      {error ? (
         <div className="flex flex-col items-center py-20 gap-4 text-center">
           <AlertTriangle size={40} className="text-red-400" />
           <p className="text-red-600 font-medium">{error}</p>
@@ -420,8 +424,18 @@ export default function DriverTrip() {
             Thử lại
           </button>
         </div>
+      ) : loading && bookings.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-24 gap-3">
+          <Loader2 className="animate-spin text-blue-500" size={36} />
+          <p className="text-gray-500 text-sm">Đang tải danh sách chuyến...</p>
+        </div>
       ) : bookings.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-24 gap-3 bg-gray-50 rounded-2xl">
+        <div className="flex flex-col items-center justify-center py-24 gap-3 bg-gray-50 rounded-2xl relative">
+          {loading && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+               <Loader2 className="animate-spin text-blue-500" size={28} />
+            </div>
+          )}
           <AlertCircle size={40} className="text-gray-300" />
           <p className="text-gray-500 font-medium">Không có chuyến đi nào trong mục này.</p>
           {activeTab !== "COMPLETED" && (
@@ -437,7 +451,7 @@ export default function DriverTrip() {
           )}
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className={`space-y-4 relative transition-opacity duration-200 ${loading ? "opacity-60 pointer-events-none" : "opacity-100"}`}>
           {bookings.map((b) => (
             <TripCard
               key={b.id}

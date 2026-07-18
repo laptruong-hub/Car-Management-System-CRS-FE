@@ -68,6 +68,18 @@ export const createBookingApi = (payload) =>
 export const cancelBookingApi = (id, reason = "") =>
     axiosClient.patch(`/bookings/${id}/cancel`, null, { params: { reason } });
 
+/**
+ * [CUSTOMER] Gửi đánh giá cho tài xế
+ * @param {Object} payload - { rentalUnitId, driverId, rating, comment }
+ */
+export const createDriverFeedbackApi = async (data) => {
+  return await axiosClient.post(`/feedbacks/driver`, data);
+};
+
+export const getDriverFeedbacksApi = async (driverId) => {
+  return await axiosClient.get(`/feedbacks/driver/${driverId}`);
+};
+
 // ============================================================
 // BOOKING — STAFF
 // ============================================================
@@ -132,6 +144,14 @@ export const driverPickupConfirmedApi = (id, handoverData) =>
  */
 export const driverCompleteTripApi = (id, handoverData) =>
     axiosClient.patch(`/bookings/${id}/driver-complete-trip`, handoverData);
+
+/**
+ * [DRIVER] Lấy thống kê tổng quan (Dashboard) của tài xế
+ * @param {number} driverId - ID hồ sơ tài xế
+ */
+export const getDriverDashboardApi = (driverId) =>
+    axiosClient.get(`/dashboard/driver/${driverId}`);
+
 
 // ============================================================
 // DRIVER PROFILE

@@ -11,7 +11,7 @@ export default function MainLayout({ openLogin, role = "user", setRole, sidebarT
       <Header openLogin={openLogin} />
 
       <div className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 mb-8 w-full">
-        <div className="md:flex md:space-x-6">
+        <div className="md:flex md:space-x-6 items-start relative">
           {/* Sidebar giữ nguyên code của bạn */}
           <Sidebar role={role} sidebarType={sidebarType} />
 

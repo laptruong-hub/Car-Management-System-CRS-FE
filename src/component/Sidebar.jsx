@@ -70,8 +70,8 @@ export default function Sidebar({ role = "user" }) {
       { id: 'settings', to: "/admin/settings", label: "Cấu hình hệ thống", icon: <Settings size={18} /> },
     ],
     driver: [
-      { id: 'trip', to: "/driver", label: "Chuyến đi", icon: <Car size={18} /> },
-      { id: 'dashboard', to: "/driver/dashboard", label: "Dashboard cá nhân", icon: <Star size={18} /> },
+      { id: 'dashboard', to: "/driver", label: "Dashboard cá nhân", icon: <Star size={18} /> },
+      { id: 'trip', to: "/driver/trip", label: "Chuyến đi", icon: <Car size={18} /> },
       { id: 'report', to: "/driver/report", label: "Báo cáo", icon: <AlertTriangle size={18} /> },
       { id: 'profile', to: "/driver/profile", label: "Thông tin cá nhân", icon: <User size={18} /> },
       { id: 'history', to: "/driver/history", label: "Lịch sử", icon: <FileText size={18} /> },
@@ -110,7 +110,7 @@ export default function Sidebar({ role = "user" }) {
   }
 
   return (
-    <div className="w-full lg:w-1/4 mb-6 lg:mb-0">
+    <div className="w-full md:w-1/4 mb-6 md:mb-0 md:sticky md:top-8 h-fit z-10 transition-all duration-300">
       <h2 className="text-2xl font-bold mb-6 text-gray-800">
         {role === 'admin' ? 'Quản trị viên' : role === 'staff' ? 'Nhân viên' : role === 'driver' ? 'Tài xế' : 'Xin chào bạn!'}
       </h2>

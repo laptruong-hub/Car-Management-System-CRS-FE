@@ -11,6 +11,7 @@ import {
   cancelBookingApi,
   assignDriverApi,
   getAvailableDriversApi,
+  getAllDriversApi,
 } from "../../api/bookingApi";
 
 // ─── Mapping trạng thái backend → nhãn + màu ──────────────────────────────
@@ -201,7 +202,7 @@ function CancelModal({ bookingId, onClose, onSuccess }) {
 }
 
 // ─── Booking Card ──────────────────────────────────────────────────────────
-function BookingCard({ booking, onRefresh, navigate }) {
+function BookingCard({ booking, onRefresh, navigate, driversMap = {} }) {
   const [confirming, setConfirming] = useState(false);
   const [assignModal, setAssignModal] = useState(false);
   const [cancelModal, setCancelModal] = useState(false);
@@ -273,32 +274,61 @@ function BookingCard({ booking, onRefresh, navigate }) {
             <div className="space-y-2">
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Xe trong booking</p>
               {units.map((unit) => (
-                <div key={unit.id} className="flex items-center justify-between bg-gray-50 rounded-xl px-4 py-3 border border-gray-100">
-                  <div className="flex items-center gap-3 text-sm">
-                    <Car size={16} className="text-gray-400" />
-                    <span className="font-medium text-gray-700">Xe #{unit.vehicleId}</span>
-                    {unit.isWithDriver ? (
-                      <span className="text-xs bg-purple-100 text-purple-600 px-2 py-0.5 rounded-full border border-purple-100">
-                        Có tài xế{unit.driverId ? ` #${unit.driverId}` : " — Chưa gán"}
-                      </span>
-                    ) : (
-                      <span className="text-xs bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full border border-orange-100">Tự lái</span>
-                    )}
+                <div key={unit.id} className="flex flex-col bg-gray-50 rounded-xl px-4 py-3 border border-gray-100">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3 text-sm">
+                      <Car size={16} className="text-gray-400" />
+                      <span className="font-medium text-gray-700">Xe #{unit.vehicleId}</span>
+                      {unit.isWithDriver ? (
+                        <span className="text-xs bg-purple-100 text-purple-600 px-2 py-0.5 rounded-full border border-purple-100">
+                          Có tài xế{unit.driverId ? ` #${unit.driverId}` : " — Chưa gán"}
+                        </span>
+                      ) : (
+                        <span className="text-xs bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full border border-orange-100">Tự lái</span>
+                      )}
+                    </div>
+                    <div className="text-xs text-gray-500">
+                      {fmtDate(unit.startTime)} → {fmtDate(unit.endTime)}
+                    </div>
                   </div>
-                  <div className="text-xs text-gray-500">
-                    {fmtDate(unit.startTime)} → {fmtDate(unit.endTime)}
-                  </div>
+
+                  {/* Driver Details if Assigned */}
+                  {unit.isWithDriver && unit.driverId && driversMap[unit.driverId] && (
+                    <div className="mt-3 bg-white p-3 rounded-lg border border-purple-100 shadow-sm text-sm">
+                      <p className="font-semibold text-gray-800 mb-2 flex items-center gap-1.5"><UserCheck size={14} className="text-purple-500" /> Thông tin tài xế</p>
+                      <div className="grid grid-cols-2 gap-y-2 gap-x-4 text-gray-600">
+                        <p className="truncate" title={driversMap[unit.driverId].fullName || unit.driverName}><span className="font-medium text-gray-400">Tên:</span> <span className="text-gray-800 font-medium">{driversMap[unit.driverId].fullName || unit.driverName}</span></p>
+                        <p><span className="font-medium text-gray-400">SĐT:</span> <span className="text-gray-800">{driversMap[unit.driverId].phoneNumber || unit.driverPhone || "—"}</span></p>
+                        <p className="truncate" title={driversMap[unit.driverId].email}><span className="font-medium text-gray-400">Email:</span> <span className="text-gray-800">{driversMap[unit.driverId].email || "—"}</span></p>
+                        <p><span className="font-medium text-gray-400">Đánh giá:</span> <span className="text-yellow-600 font-medium">{driversMap[unit.driverId].averageRating ? `⭐ ${Number(driversMap[unit.driverId].averageRating).toFixed(1)}/5` : "Chưa có"}</span></p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
           )}
 
-          {/* Delivery address */}
-          {booking.deliveryMode === "DELIVERY" && booking.deliveryAddress && (
-            <p className="text-sm text-gray-600 bg-blue-50 rounded-lg px-4 py-2 border border-blue-100">
-              📍 {booking.deliveryAddress}
-            </p>
-          )}
+          {/* Route address */}
+          <div className="mt-4 bg-white p-4 rounded-xl border border-gray-100 shadow-sm">
+             <div className="flex items-start gap-3 text-sm text-gray-700">
+                <div className="mt-0.5 flex flex-col items-center">
+                  <div className="w-5 h-5 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold text-[10px]">A</div>
+                  <div className="w-0.5 h-6 bg-gray-200 my-1"></div>
+                  <div className="w-5 h-5 bg-red-100 text-red-600 rounded-full flex items-center justify-center font-bold text-[10px]">B</div>
+                </div>
+                <div className="flex-1 flex flex-col justify-between">
+                   <div className="mb-3">
+                     <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wide">Địa chỉ đi</p>
+                     <p className="font-medium text-gray-800 mt-0.5">CRS Hub - Bãi đỗ xe trung tâm</p>
+                   </div>
+                   <div>
+                     <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wide">Địa chỉ đến</p>
+                     <p className="font-medium text-gray-800 mt-0.5">{booking.deliveryAddress || "CRS Hub - Bãi đỗ xe trung tâm (Khách tự lấy trả)"}</p>
+                   </div>
+                </div>
+             </div>
+          </div>
         </div>
 
         {/* Footer / Actions */}
@@ -412,6 +442,17 @@ export default function Booking() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const [driversMap, setDriversMap] = useState({});
+
+  useEffect(() => {
+    getAllDriversApi().then((res) => {
+      const map = {};
+      (res.data?.data || []).forEach(d => {
+        map[d.id] = d;
+      });
+      setDriversMap(map);
+    }).catch(console.error);
+  }, []);
 
   const fetchBookings = useCallback(async () => {
     setLoading(true);
@@ -527,6 +568,7 @@ export default function Booking() {
               booking={b}
               onRefresh={fetchBookings}
               navigate={navigate}
+              driversMap={driversMap}
             />
           ))}
         </div>

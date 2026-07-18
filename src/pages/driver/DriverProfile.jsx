@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Edit2, Save, X, AlertCircle, CheckCircle, Eye, EyeOff, Lock, Trash2, Loader2 } from "lucide-react";
-import { getDriverByUserIdApi, updateDriverProfileApi } from "../../api/bookingApi";
+import { getDriverByUserIdApi, updateDriverProfileApi, createDriverProfileApi } from "../../api/bookingApi";
 
 export default function DriverProfile() {
   const [loading, setLoading] = useState(true);
@@ -99,17 +99,40 @@ export default function DriverProfile() {
       return;
     }
 
+    // Kiểm tra format bằng lái xe (chỉ chứa 12 chữ số)
+    const licenseRegex = /^\d{12}$/;
+    if (!licenseRegex.test(editData.licenseNumber)) {
+      setErrorMessage("Bằng lái xe phải bao gồm đúng 12 chữ số!");
+      setTimeout(() => setErrorMessage(""), 3000);
+      return;
+    }
+
     try {
-      await updateDriverProfileApi(
-        editData.profileId,
-        editData.licenseNumber,
-        editData.currentLocation
-      );
+      if (editData.profileId) {
+        // Cập nhật hồ sơ hiện có
+        await updateDriverProfileApi(
+          editData.profileId,
+          editData.licenseNumber,
+          editData.currentLocation
+        );
+      } else {
+        // Tạo hồ sơ mới
+        await createDriverProfileApi(
+          userId,
+          editData.licenseNumber,
+          editData.currentLocation
+        );
+      }
+      
       setProfileData(editData);
       setIsEditingProfile(false);
       setSuccessMessage("Cập nhật hồ sơ tài xế thành công!");
-      setTimeout(() => setSuccessMessage(""), 3000);
+      setTimeout(() => {
+        setSuccessMessage("");
+        fetchProfile(); // Reload để lấy profileId mới
+      }, 1500);
     } catch (e) {
+      console.error(e);
       setErrorMessage("Có lỗi xảy ra khi lưu hồ sơ.");
       setTimeout(() => setErrorMessage(""), 3000);
     }
@@ -180,7 +203,12 @@ export default function DriverProfile() {
   }
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-4 py-8">
+    <div className="w-full max-w-6xl mx-auto px-4 py-8 space-y-8">
+      {/* === HEADER === */}
+      <div className="mb-8">
+        <h1 className="text-4xl font-bold text-gray-800 mb-2">Hồ sơ cá nhân</h1>
+        <p className="text-gray-600">Quản lý thông tin bằng lái và bảo mật tài khoản của bạn.</p>
+      </div>
       {/* Success Message */}
       {successMessage && (
         <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg flex items-center space-x-3">
@@ -198,7 +226,7 @@ export default function DriverProfile() {
       )}
 
       {/* === PROFILE SECTION === */}
-      <div className="bg-white rounded-xl shadow-md border border-gray-200 p-8 mb-6">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow p-8 mb-6">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-2xl font-bold text-gray-800">Thông tin cá nhân</h2>
           {!isEditingProfile && (
@@ -252,8 +280,11 @@ export default function DriverProfile() {
                   type="text"
                   value={editData.licenseNumber}
                   onChange={(e) => setEditData({ ...editData, licenseNumber: e.target.value })}
+                  placeholder="VD: 790123456789 (12 chữ số)"
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  maxLength={12}
                 />
+                <p className="text-xs text-gray-500 mt-1">GPLX Việt Nam bao gồm 12 chữ số.</p>
               </div>
             </div>
 
@@ -332,7 +363,7 @@ export default function DriverProfile() {
       </div>
 
       {/* === CHANGE PASSWORD SECTION === */}
-      <div className="bg-white rounded-xl shadow-md border border-gray-200 p-8 mb-6">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow p-8 mb-6">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-2xl font-bold text-gray-800 flex items-center space-x-2">
             <Lock size={24} className="text-orange-500" />
@@ -428,7 +459,7 @@ export default function DriverProfile() {
       </div>
 
       {/* === DELETE ACCOUNT SECTION === */}
-      <div className="bg-red-50 rounded-xl shadow-md border border-red-200 p-8">
+      <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow border border-red-100 p-8">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-2xl font-bold text-red-700 flex items-center space-x-2">
             <Trash2 size={24} />

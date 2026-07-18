@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Search, Download, MapPin, Star, X, Loader2, AlertTriangle } from "lucide-react";
-import { getDriverByUserIdApi, getDriverBookingsApi } from "../../api/bookingApi";
+import { getDriverByUserIdApi, getDriverBookingsApi, getDriverDashboardApi } from "../../api/bookingApi";
 
 export default function DriverHistory() {
   const [loading, setLoading] = useState(true);
@@ -37,7 +37,16 @@ export default function DriverHistory() {
       const profileId = profileRes.data?.data?.id;
       if (!profileId) throw new Error("Chưa có hồ sơ tài xế.");
 
-      // 2. Lấy booking lịch sử (COMPLETED + CANCELLED) của tài xế qua API chuyên biệt
+      // 2. Lấy Dashboard Stats để lấy đánh giá trung bình
+      let dashboardStats = {};
+      try {
+        const statsRes = await getDriverDashboardApi(profileId);
+        dashboardStats = statsRes.data?.data || {};
+      } catch (err) {
+        console.warn("Không thể lấy thống kê Dashboard:", err);
+      }
+
+      // 3. Lấy booking lịch sử (COMPLETED + CANCELLED) của tài xế qua API chuyên biệt
       // Gọi song song 2 trạng thái rồi gộp lại
       const [completedRes, cancelledRes] = await Promise.all([
         getDriverBookingsApi(profileId, "COMPLETED", 0, 200),
@@ -90,7 +99,7 @@ export default function DriverHistory() {
         completedTrips: completed,
         cancelledTrips: cancelled,
         totalEarnings: earnings,
-        averageRating: 5.0, // Hardcode tạm
+        averageRating: dashboardStats.rating || 0.0,
       });
 
       setAllTrips(formattedTrips);
@@ -170,8 +179,8 @@ export default function DriverHistory() {
       </div>
 
       {/* === STATISTICS === */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-        <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-xl shadow-sm p-6 border border-blue-200">
+      <div className={`grid grid-cols-1 md:grid-cols-${stats.totalTrips > 0 ? '4' : '2'} gap-4 mb-8`}>
+        <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 relative overflow-hidden group">
           <p className="text-sm text-gray-600 mb-2">Tổng chuyến đi</p>
           <p className="text-3xl font-bold text-blue-600">{stats.totalTrips}</p>
           <p className="text-xs text-gray-600 mt-2">
@@ -179,7 +188,7 @@ export default function DriverHistory() {
           </p>
         </div>
 
-        <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-xl shadow-sm p-6 border border-green-200">
+        <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 relative overflow-hidden group">
           <p className="text-sm text-gray-600 mb-2">Tổng thu nhập</p>
           <p className="text-3xl font-bold text-green-600">
             {(stats.totalEarnings / 1000000).toFixed(1)}M
@@ -189,37 +198,41 @@ export default function DriverHistory() {
           </p>
         </div>
 
-        <div className="bg-gradient-to-br from-yellow-50 to-yellow-100 rounded-xl shadow-sm p-6 border border-yellow-200">
-          <p className="text-sm text-gray-600 mb-2">Đánh giá trung bình</p>
-          <p className="text-3xl font-bold text-yellow-600">{Number(stats.averageRating).toFixed(1)}/5</p>
-          <div className="flex items-center space-x-1 mt-2">
-            {[...Array(5)].map((_, i) => (
-              <Star
-                key={i}
-                size={14}
-                className={
-                  i < Math.round(stats.averageRating)
-                    ? "fill-yellow-400 text-yellow-400"
-                    : "text-gray-300"
-                }
-              />
-            ))}
-          </div>
-        </div>
+        {stats.totalTrips > 0 && (
+          <>
+            <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 relative overflow-hidden group">
+              <p className="text-sm text-gray-600 mb-2">Đánh giá trung bình</p>
+              <p className="text-3xl font-bold text-yellow-600">{Number(stats.averageRating).toFixed(1)}/5</p>
+              <div className="flex items-center space-x-1 mt-2">
+                {[...Array(5)].map((_, i) => (
+                  <Star
+                    key={i}
+                    size={14}
+                    className={
+                      i < Math.round(stats.averageRating)
+                        ? "fill-yellow-400 text-yellow-400"
+                        : "text-gray-300"
+                    }
+                  />
+                ))}
+              </div>
+            </div>
 
-        <div className="bg-gradient-to-br from-purple-50 to-purple-100 rounded-xl shadow-sm p-6 border border-purple-200">
-          <p className="text-sm text-gray-600 mb-2">Tỉ lệ hoàn thành</p>
-          <p className="text-3xl font-bold text-purple-600">
-            {stats.totalTrips > 0 ? ((stats.completedTrips / stats.totalTrips) * 100).toFixed(0) : 100}%
-          </p>
-          <p className="text-xs text-gray-600 mt-2">
-            {stats.completedTrips}/{stats.totalTrips} chuyến
-          </p>
-        </div>
+            <div className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow p-6 border border-gray-100 relative overflow-hidden group">
+              <p className="text-sm text-gray-600 mb-2">Tỉ lệ hoàn thành</p>
+              <p className="text-3xl font-bold text-purple-600">
+                {((stats.completedTrips / stats.totalTrips) * 100).toFixed(0)}%
+              </p>
+              <p className="text-xs text-gray-600 mt-2">
+                {stats.completedTrips}/{stats.totalTrips} chuyến
+              </p>
+            </div>
+          </>
+        )}
       </div>
 
       {/* === FILTERS & SEARCH === */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-8">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow p-6 mb-8">
         <div className="flex flex-col md:flex-row gap-4 items-end">
           {/* Search */}
           <div className="flex-1">
@@ -291,7 +304,7 @@ export default function DriverHistory() {
       </div>
 
       {/* === TRIPS TABLE === */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-8">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow overflow-hidden mb-8">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-gray-50 border-b border-gray-200">

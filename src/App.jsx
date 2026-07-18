@@ -93,8 +93,8 @@ function App() {
     />
   }
 >
-  <Route index element={<DriverTrip />} />
-  <Route path="dashboard" element={<DriverDashboard />} />
+  <Route index element={<DriverDashboard />} />
+  <Route path="trip" element={<DriverTrip />} />
   <Route path="report" element={<DriverReport />} />
   <Route path="profile" element={<DriverProfile />} />
   <Route path="history" element={<DriverHistory />} />
