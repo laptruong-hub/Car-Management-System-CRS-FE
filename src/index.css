@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
-/* Remove unnecessary horizontal scrollbar */
+/* Remove unnecessary horizontal scrollbar but preserve position sticky */
 html, body {
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Ensure body takes full height */
