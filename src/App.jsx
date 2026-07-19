@@ -12,6 +12,8 @@ import User from "./pages/User";
 import ChangePasswordContent from "./component/user/ChangePasswordContent";
 import DeleteAccountContent from "./component/user/DeleteAccountContent";
 import UserBooking from "./component/user/UserBooking";
+import AITripPlannerPage from "./pages/user/AITripPlannerPage";
+import UserVehicleInspectionPage from "./pages/user/UserVehicleInspectionPage";
 
 // --- IMPORT CÁC TRANG STAFF ---
 import Booking from "./component/staff/Booking";
@@ -60,6 +62,8 @@ function App() {
           <Route path="change-password" element={<ChangePasswordContent />} />
           <Route path="delete-account" element={<DeleteAccountContent />} />
           <Route path="booking" element={<UserBooking />} />
+          <Route path="ai-trip" element={<AITripPlannerPage />} />
+          <Route path="ai-inspection" element={<UserVehicleInspectionPage />} />
         </Route>
 
 

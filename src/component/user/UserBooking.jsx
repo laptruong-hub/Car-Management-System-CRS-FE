@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Car, MapPin, Calendar, Clock, ChevronRight, ChevronLeft,
   Loader2, AlertTriangle, CheckCircle, XCircle, RefreshCw,
-  History, Plus, X, User, CreditCard,
+  History, Plus, X, User, CreditCard, Camera
 } from "lucide-react";
 import { getAllVehiclesApi } from "../../api/vehicleApi";
 import {
@@ -274,6 +275,7 @@ function DriverFeedbackModal({ unit, onClose, onSubmitted }) {
 
 // ─── Booking History Card ──────────────────────────────────────────────────
 function HistoryCard({ booking, onCancelled, onPaymentDone }) {
+  const navigate = useNavigate();
   const [cancelling, setCancelling] = useState(false);
   const [cancelInput, setCancelInput] = useState(false);
   const [reason, setReason] = useState("");
@@ -471,6 +473,18 @@ function HistoryCard({ booking, onCancelled, onPaymentDone }) {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Return Car / AI Inspection */}
+      {booking.status === "IN_PROGRESS" && (
+        <div className="px-5 py-3 border-t border-gray-100">
+           <button
+             onClick={() => navigate(`/user/ai-inspection?bookingId=${booking.id}`)}
+             className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 transition shadow-sm"
+           >
+             <Camera size={16} /> Trả xe
+           </button>
         </div>
       )}
 

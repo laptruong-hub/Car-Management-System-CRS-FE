@@ -49,6 +49,8 @@ export default function Sidebar({ role = "user" }) {
       { id: 'home', to: "/", label: "Trang chủ", icon: <Home size={18} /> },
       { id: 'profile', to: "/user", label: "Thông tin cá nhân", icon: <User size={18} /> },
       { id: 'booking', to: "/user/booking", label: "Đặt xe", icon: <Book size={18} /> },
+      { id: 'ai-trip', to: "/user/ai-trip", label: "AI Trip Planner", icon: <Map size={18} /> },
+
       { id: 'password', to: "/user/change-password", label: "Đổi mật khẩu", icon: <Lock size={18} /> },
       { id: 'delete', to: "/user/delete-account", label: "Xóa tài khoản", icon: <Trash2 size={18} /> },
     ],
