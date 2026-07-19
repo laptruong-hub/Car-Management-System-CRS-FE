@@ -67,7 +67,6 @@ export default function Sidebar({ role = "user" }) {
       { id: 'bookings', to: "/admin/bookings", label: "Quản lý đặt xe", icon: <FileText size={18} /> },
       { id: 'tracking', to: "/admin/tracking", label: "Bản đồ GPS", icon: <Map size={18} /> },
       { id: 'incidents', to: "/admin/incidents", label: "Sự cố & Hư hại", icon: <AlertTriangle size={18} /> },
-      { id: 'settings', to: "/admin/settings", label: "Cấu hình hệ thống", icon: <Settings size={18} /> },
     ],
     driver: [
       { id: 'dashboard', to: "/driver", label: "Dashboard cá nhân", icon: <Star size={18} /> },

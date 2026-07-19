@@ -28,7 +28,6 @@ import AdminDashboard from "./pages/admin/AdminDashboard";
 import AdminFleet from "./pages/admin/AdminFleet";
 import AdminBookings from "./pages/admin/AdminBookings";
 import AdminUsers from "./pages/admin/AdminUsers";
-import AdminSettings from "./pages/admin/AdminSettings";
 import AdminDrivers from "./pages/admin/AdminDrivers";
 import AdminTracking from "./pages/admin/AdminTracking";
 import AdminIncidents from "./pages/admin/AdminIncidents";
@@ -121,8 +120,6 @@ function App() {
           <Route path="bookings" element={<AdminBookings />} />
           {/* 4. Quản lý người dùng */}
           <Route path="users" element={<AdminUsers />} />
-          {/* 5. Cấu hình hệ thống */}
-          <Route path="settings" element={<AdminSettings />} />
           {/* 6. Quản lý tài xế */}
           <Route path="drivers" element={<AdminDrivers />} />
           {/* 7. GPS */}
